@@ -1,23 +1,25 @@
 // Capture: write what someone told you, in any language, the way you'd say it. The AI proposes
 // what to save — to-dos, list items, events, reminders, money, notes, dates — and you keep what's
-// right before anything is saved. Questions get an answer; server and code work goes to the
-// Assistant. What you sent recently can be run again.
+// right before anything is saved. It can also change or delete something you already have ("the
+// 1500 top-up I just added, make it 2000"). Questions get an answer; server and code work goes to
+// the Assistant. What you sent recently can be run again.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import clsx from "clsx";
 import { ArrowRight, Bot, Check, CornerDownLeft, History, Mic, NotebookPen, PencilLine, RotateCcw, Sparkles, Trash2, Undo2, X } from "lucide-react";
-import { actionToRecords, nextPotColor, saveActions, spokenAnswer, type Action, type PersonRef } from "@myapp/core";
+import { actionToRecords, captureRecords, nextPotColor, saveActions, spokenAnswer, type Action, type Found, type PersonRef } from "@myapp/core";
 import { Button, Card, CardTitle, Chip, Empty, IconButton, Kbd, Page, Textarea, toast } from "@/components/ui";
 import { Orb, type OrbState } from "@/components/orb/Orb";
 import { useList, useRecords } from "@/store/records";
 import { useSettings } from "@/store/settings";
 import { edit, useUI, type EditKind } from "@/store/ui";
-import { ACTION_AREA, ACTION_ICON, describe, EXAMPLES, potNameOf, remember, sortOut, whoseOf, type OpenFund, type OpenOwed, type OpenPot } from "@/lib/capture";
+import { ACTION_AREA, ACTION_ICON, describe, EXAMPLES, potNameOf, remember, savedWord, sortOut, whoseOf, type OpenFund, type OpenOwed, type OpenPot } from "@/lib/capture";
 import { owedStep, useOwed } from "@/lib/owed";
 import { autoSplit, movePot, potsNow, usePots } from "@/lib/pots";
 import { addMove, useFunds } from "@/lib/funds";
 import { navigate, useQuery } from "@/lib/router";
 import { doneWithNotes, dropNotes, dropWord } from "@/lib/inbox";
+import { applyChange } from "@/lib/proposals";
 import { isMac, modKey } from "@/lib/bridge";
 import { ApiError } from "@/lib/api";
 import { typing } from "@/lib/keys";
@@ -66,6 +68,8 @@ export default function Capture() {
   const [phase, setPhase] = useState<Phase>("input");
   const [result, setResult] = useState<{ summary: string; reply: string; assistant: boolean }>({ summary: "", reply: "", assistant: false });
   const [actions, setActions] = useState<Action[]>([]);
+  // what you already have that a change or a delete is about, as it was when the answer came
+  const [saved, setSaved] = useState<Record<string, Found>>({});
   const [keep, setKeep] = useState<boolean[]>([]);
   const [moved, setMoved] = useState<boolean[]>([]); // opened in the full editor instead
   const [error, setError] = useState<{ message: string; code?: string } | null>(null);
@@ -109,12 +113,20 @@ export default function Capture() {
   const cards = useMemo(() => {
     const whose = whoseOf(actions, keep, funds);
     const potName = potNameOf(actions, keep, pots);
-    return actions.map((a) => describe(a, currency, whose, potName, (amount) => autoSplit(amount), owed));
-  }, [actions, keep, funds, pots, owed, currency]);
+    return actions.map((a) => describe(a, currency, whose, potName, (amount) => autoSplit(amount), owed, (id) => saved[id] || null));
+  }, [actions, keep, funds, pots, owed, currency, saved]);
   const reviewing = phase === "review" || phase === "saved";
 
   // what came back: shown, and read aloud when you said it
   const shown = (r: Awaited<ReturnType<typeof sortOut>>) => {
+    const byId = useRecords.getState().byId;
+    const was: Record<string, Found> = {};
+    for (const a of r.actions) {
+      if (a.type !== "change" && a.type !== "remove") continue;
+      const rec = byId[a.id];
+      if (rec && !rec.deleted) was[a.id] = { kind: rec.kind, data: rec.data };
+    }
+    setSaved(was);
     setActions(r.actions);
     setKeep(r.actions.map(() => true));
     setMoved(r.actions.map(() => false));
@@ -128,6 +140,9 @@ export default function Capture() {
     speak(line);
   };
 
+  // what you already have that the words may be about (the newest, and the best matches)
+  const recordsFor = (input: string) => captureRecords(Object.values(useRecords.getState().byId), input);
+
   const ask = async (input = text.trim()) => {
     if (!input || phase === "thinking") return;
     asked.current = input;
@@ -136,7 +151,7 @@ export default function Capture() {
     setError(null);
     useRecords.getState().setMeta(HISTORY_KEY, JSON.stringify(remember(history.map((h) => h.text), input).map((t) => ({ text: t, at: t === input ? Date.now() : history.find((h) => h.text === t)?.at || Date.now() }))));
     try {
-      shown(await sortOut(input, { currency, people, funds, pots, owed, spoken: spoken.current }));
+      shown(await sortOut(input, { currency, people, funds, pots, owed, records: recordsFor(input), spoken: spoken.current }));
     } catch (e) {
       const err = e as ApiError;
       setError({ message: err.message || "Couldn't sort that out.", code: err.code });
@@ -152,7 +167,7 @@ export default function Capture() {
     setRevising(said);
     try {
       const kept = actions.filter((_, i) => keep[i] && !moved[i]);
-      shown(await sortOut(input, { currency, people, funds, pots, owed, spoken: true }, { actions: kept, correction: said }));
+      shown(await sortOut(input, { currency, people, funds, pots, owed, records: recordsFor(input), spoken: true }, { actions: kept, correction: said }));
     } catch (e) {
       toast.error((e as ApiError).message || "Couldn't change it.");
     } finally {
@@ -216,6 +231,14 @@ export default function Capture() {
     const s = useRecords.getState();
     // the money given first, then what's bought with it (core's saveActions keeps that order)
     const kept = actions.filter((_, i) => keep[i] && !moved[i]);
+    // changes and deletes of what you already have: checked again against your records (they may
+    // have changed since), and each can be undone
+    const undos: (() => void)[] = [];
+    let missed = 0;
+    const onSaved = (r: ReturnType<typeof applyChange>) => {
+      if (r.ok) undos.push(r.undo);
+      else missed += 1;
+    };
     const created = saveActions(kept, {
       currency,
       people,
@@ -223,14 +246,20 @@ export default function Capture() {
       addMore: (id, m) => void addMove(id, "more", m.amount, m.note, m.date),
       addPotMove: (id, m) => void movePot(m.dir === "out" ? id : null, m.dir === "out" ? m.other : id, m.amount, m.note, m.date),
       addOwedMove: (id, m) => void owedStep(id, m.type, m.amount, { date: m.date, note: m.note }),
+      update: (id, kind, set) => onSaved(applyChange({ op: "update", id, kind, set, title: "" })),
+      remove: (id, kind) => onSaved(applyChange({ op: "remove", id, kind, title: "" })),
       autoSplit: (amount) => autoSplit(amount),
       potColor: nextPotColor(potsNow()),
     });
-    const n = Math.max(created.length, kept.length);
+    const n = Math.max(created.length, kept.length) - missed;
     setPhase("saved");
     const done = n && fromNotes.length ? doneWithNotes(fromNotes, created) : null;
-    if (done?.removed) toast(`${n === 1 ? "Saved" : `Saved ${n} things`}, and the note${done.removed === 1 ? " is" : "s are"} done`, { action: { label: "Undo", run: done.undo } });
-    else toast.success(n === 1 ? "Saved" : `Saved ${n} things`);
+    const changed = kept.some((a) => a.type === "change" || a.type === "remove");
+    const word = savedWord(n, missed);
+    if (done?.removed) toast(`${word}, and the note${done.removed === 1 ? " is" : "s are"} done`, { action: { label: "Undo", run: done.undo } });
+    else if (missed) toast.error(word);
+    else if (changed && undos.length) toast.undo(word, () => undos.slice().reverse().forEach((u) => u()));
+    else toast.success(word);
     if (spoken.current && useSettings.getState().speakReplies) speak(doneLine.current || "Saved.");
     setTimeout(() => {
       setText("");
@@ -473,8 +502,8 @@ export default function Capture() {
                         <Icon size={19} />
                       </span>
                       <div className="min-w-0 flex-1">
-                        <div className="text-[11px] font-semibold uppercase tracking-[0.08em] text-accent-text">{ACTION_AREA[a.type]}</div>
-                        {moved[i] ? (
+                        <div className={clsx("text-[11px] font-semibold uppercase tracking-[0.08em]", a.type === "remove" ? "text-danger" : "text-accent-text")}>{d.area || ACTION_AREA[a.type]}</div>
+                        {moved[i] || !d.edit ? (
                           <div className="text-[14px] font-semibold">{d.title}</div>
                         ) : (
                           <input

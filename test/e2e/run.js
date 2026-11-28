@@ -1413,6 +1413,45 @@ async function scenario(name, fn, always = false) {
     await until("panadol on it", async () => (await live("item")).find((r) => r.data.name === "Panadol" && r.data.fund_id === fund.id));
   });
 
+  await scenario("quick capture: something just saved is changed (1,500 → 2,000) and then deleted, with Undo", async () => {
+    const quickSay = async (words) => {
+      await menuClick("File", "Quick capture");
+      const quick = await until("the quick window", async () => app.windows().find((w) => w.url().includes("quick")));
+      await quick.getByTestId("quick-text").waitFor();
+      await quick.getByTestId("quick-text").fill(words);
+      await quick.keyboard.press("Enter");
+      await quick.getByTestId("quick-review").waitFor({ timeout: 15000 });
+      return quick;
+    };
+    const topups = async () => (await live("money")).filter((r) => r.data.note === "Claude top-up");
+    let quick = await quickSay("spent 1500 on a Claude top-up");
+    await quick.keyboard.press("Enter");
+    const rec = await until("the top-up", async () => (await topups()).find((r) => r.data.amount === 1500));
+    // "make that 2000": a change of that one, not a new entry
+    quick = await quickSay("the 1500 rupee topup for claude i just added make that 2000");
+    await quick.getByText("Change · Money").waitFor();
+    await quick.getByText(/Amount Rs 1,500 → Rs 2,000/).waitFor();
+    await quick.keyboard.press("Enter");
+    await until("changed to 2,000", async () => {
+      const list = await topups();
+      return list.length === 1 && list[0].id === rec.id && list[0].data.amount === 2000;
+    });
+    // deleted, then put back with Undo in the main window
+    quick = await quickSay("delete the claude top-up");
+    await quick.getByText("Delete · Money").waitFor();
+    await quick.keyboard.press("Enter");
+    await until("deleted", async () => (await topups()).length === 0);
+    await win.getByRole("button", { name: "Undo" }).last().click();
+    await until("back after Undo", async () => (await topups()).length === 1);
+    // the Capture page does the same
+    await go("/capture");
+    await win.getByLabel("What to capture").fill("delete the claude top-up");
+    await win.keyboard.press("Control+Enter");
+    await win.getByText("Delete · Money").waitFor({ timeout: 15000 });
+    await win.getByTestId("save-all").click();
+    await until("deleted from Capture", async () => (await topups()).length === 0);
+  });
+
   await scenario("offline: changes made with no server are kept and sent when it comes back", async () => {
     await stopServer();
     await go("/todos?view=anytime");

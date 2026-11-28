@@ -4,7 +4,7 @@ import fs from "fs";
 import os from "os";
 import path from "path";
 import { app, BrowserWindow, clipboard, dialog, ipcMain, shell, systemPreferences } from "electron";
-import { CH, type Alert, type Command, type Draft, type HttpMethod, type Prefs, type QuickContext, type StoredRec } from "@shared/ipc";
+import { CH, type Alert, type Command, type Draft, type HttpMethod, type Prefs, type QuickContext, type QuickRecord, type StoredRec } from "@shared/ipc";
 import { request } from "./http";
 import { clearToken, normaliseServer, previousUser, saveSession, session, BUILT_IN_SERVER } from "./session";
 import { loadRecords, markClean, putRecords, setMeta, wipeRecords } from "./records";
@@ -13,10 +13,13 @@ import { schedule, show as showNotification, testNotification } from "./reminder
 import { applyStartAtLogin } from "./startup";
 import { recordKeys, registerQuickShortcut, registerTalkShortcut } from "./shortcuts";
 import { buildMenu } from "./menu";
-import { broadcast, command, hideQuick, mainWindow, openQuick, setQuitting, winState } from "./windows";
+import { broadcast, command, hideQuick, mainWindow, openQuick, quickWindow, setQuitting, winState } from "./windows";
 import { buildTrayMenu } from "./tray";
 
 let quickContext: QuickContext | null = null;
+// Quick capture's questions to the main window about your records, waiting for an answer
+let recordAsk = 0;
+const recordAnswers = new Map<number, (records: QuickRecord[]) => void>();
 const MAX_TEXT_FILE = 50 * 1024 * 1024;
 const MAX_IMAGE = 25 * 1024 * 1024;
 const MAX_SEND_FILE = 10 * 1024 * 1024; // what the server takes, each (20 MB together)
@@ -307,6 +310,36 @@ export function registerIpc() {
     if (!mainWindow || !Array.isArray(drafts)) return false;
     command({ type: "create", drafts: drafts.slice(0, 50), say: typeof say === "string" ? say.slice(0, 120) : undefined }, { show: false });
     return true;
+  });
+  // which of your records some words may be about: asked of the main window, where the records
+  // are (it answers with core's captureRecords). Only the quick window asks; only the main window
+  // answers, within a moment, and what comes back is checked before it's passed on
+  ipcMain.handle(CH.quickRecords, (e, text: string) => {
+    const main = mainWindow;
+    if (!main || main.isDestroyed() || !quickWindow || e.sender !== quickWindow.webContents || typeof text !== "string") return [];
+    const id = ++recordAsk;
+    return new Promise<QuickRecord[]>((resolve) => {
+      const timer = setTimeout(() => {
+        recordAnswers.delete(id);
+        resolve([]);
+      }, 2500);
+      recordAnswers.set(id, (records) => {
+        clearTimeout(timer);
+        recordAnswers.delete(id);
+        resolve(records);
+      });
+      main.webContents.send(CH.evQuickRecords, { id, text: text.slice(0, 4000) });
+    });
+  });
+  ipcMain.on(CH.quickRecordsAnswer, (e, id: number, records: QuickRecord[]) => {
+    const done = recordAnswers.get(id);
+    if (!done || !mainWindow || e.sender !== mainWindow.webContents) return;
+    done(
+      (Array.isArray(records) ? records : [])
+        .filter((r) => r && typeof r.id === "string" && typeof r.kind === "string" && r.data && typeof r.data === "object")
+        .slice(0, 30)
+        .map((r) => ({ id: r.id.slice(0, 64), kind: r.kind.slice(0, 20), data: r.data, updated_at: Number(r.updated_at) || 0 })),
+    );
   });
   ipcMain.on(CH.quickToMain, (_e, cmd: Command) => {
     hideQuick();

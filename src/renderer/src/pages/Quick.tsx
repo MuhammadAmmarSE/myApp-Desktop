@@ -1,12 +1,14 @@
 // Quick capture: a small window over whatever you're doing (Ctrl/⌘ ⇧ Space). Type what someone
 // told you (or click the microphone and say it), press Enter, check what the AI found, press Enter
 // again to save it. Esc puts the window away. It keeps no records of its own: what you save is made by the main window, so it
-// syncs like everything else.
+// syncs like everything else. It can change or delete something you already have too ("the 1500
+// top-up I just added, make it 2000"): the main window says which records the words may be about,
+// and makes the change.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import clsx from "clsx";
 import { ArrowRight, Check, CornerDownLeft, ExternalLink, NotebookPen, RotateCcw, Sparkles, X } from "lucide-react";
-import { saveActions, type Action, type PersonRef, type Relation } from "@myapp/core";
+import { captureGetter, saveActions, type Action, type CaptureRecord, type Found, type PersonRef, type Relation } from "@myapp/core";
 import type { Draft, QuickContext } from "@shared/ipc";
 import { Button, Kbd, Spin } from "@/components/ui";
 import { Orb, type OrbState } from "@/components/orb/Orb";
@@ -25,6 +27,8 @@ export default function Quick() {
   const [phase, setPhase] = useState<Phase>("input");
   const [actions, setActions] = useState<Action[]>([]);
   const [keep, setKeep] = useState<boolean[]>([]);
+  // what you already have that the words may be about, as the main window sent it
+  const [records, setRecords] = useState<CaptureRecord[]>([]);
   const [reply, setReply] = useState("");
   const [summary, setSummary] = useState("");
   const [error, setError] = useState("");
@@ -43,6 +47,7 @@ export default function Quick() {
     setPhase("input");
     setActions([]);
     setKeep([]);
+    setRecords([]);
     setReply("");
     setSummary("");
     setError("");
@@ -90,7 +95,9 @@ export default function Quick() {
     setPhase("thinking");
     setError("");
     try {
-      const r = await sortOut(t, { currency, people, funds, pots, owed });
+      const recs = (await bridge.quick.records(t).catch(() => [])) as CaptureRecord[];
+      const r = await sortOut(t, { currency, people, funds, pots, owed, records: recs });
+      setRecords(recs);
       setActions(r.actions);
       setKeep(r.actions.map(() => true));
       setReply(r.reply);
@@ -120,10 +127,14 @@ export default function Quick() {
         addMore: (fund_id, move) => drafts.push({ kind: "fund_more", data: { fund_id, move } }),
         addPotMove: (pot_id, move) => drafts.push({ kind: "pot_move", data: { pot_id, move } }),
         addOwedMove: (owed_id, move) => drafts.push({ kind: "owed_move", data: { owed_id, move } }),
+        update: (id, kind, set) => drafts.push({ kind: "update", data: { id, kind, set } }),
+        remove: (id, kind) => drafts.push({ kind: "remove", data: { id, kind } }),
       },
     );
     if (!drafts.length) return;
-    const ok = await bridge.quick.save(drafts, drafts.length === 1 ? "Saved from Quick capture" : `Saved ${drafts.length} things from Quick capture`);
+    const changes = drafts.filter((d) => d.kind === "update" || d.kind === "remove").length;
+    const say = changes === drafts.length ? (changes === 1 ? (drafts[0].kind === "remove" ? "Deleted from Quick capture" : "Changed from Quick capture") : `Changed ${changes} things from Quick capture`) : drafts.length === 1 ? "Saved from Quick capture" : `Saved ${drafts.length} things from Quick capture`;
+    const ok = await bridge.quick.save(drafts, say);
     if (!ok) return setError("Open Redline first, then try again.");
     setPhase("saved");
     setTimeout(close, 700);
@@ -161,6 +172,7 @@ export default function Quick() {
 
   const orb: OrbState = phase === "thinking" || voice.writing ? "thinking" : phase === "saved" ? "done" : phase === "error" ? "error" : text || voice.listening ? "listening" : "idle";
   const chosen = keep.filter(Boolean).length;
+  const saved: (id: string) => Found | null = useMemo(() => captureGetter(records), [records]);
 
   return (
     <div className="flex h-full items-start justify-center p-3" data-testid="quick">
@@ -228,7 +240,7 @@ export default function Quick() {
                     {reply && <p className="selectable rounded-[11px] bg-accent-soft/60 px-3 py-2 text-[13px]">{reply}</p>}
                     {summary && actions.length > 0 && <div className="px-1 text-[12px] text-text2">{summary}</div>}
                     {actions.map((a, i) => {
-                      const d = describe(a, currency, whoseOf(actions, keep, funds), potNameOf(actions, keep, pots), rules, owed);
+                      const d = describe(a, currency, whoseOf(actions, keep, funds), potNameOf(actions, keep, pots), rules, owed, saved);
                       const Icon = ACTION_ICON[a.type];
                       const on = keep[i];
                       return (
@@ -248,7 +260,7 @@ export default function Quick() {
                           <span className="min-w-0 flex-1">
                             <span className="block truncate text-[13px] font-medium">{d.title}</span>
                             <span className="block truncate text-[11.5px] text-text3">
-                              {ACTION_AREA[a.type]} · {d.detail}
+                              {d.area || ACTION_AREA[a.type]} · {d.detail}
                             </span>
                           </span>
                           <span className={clsx("grid h-5 w-5 shrink-0 place-items-center rounded-full border-2", on ? "border-accent bg-accent text-on-accent" : "border-text3")}>{on && <Check size={11} strokeWidth={3} />}</span>

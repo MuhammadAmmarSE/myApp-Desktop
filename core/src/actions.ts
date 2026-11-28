@@ -3,8 +3,10 @@
 // apps clean it again before saving, so a bad answer can never write a bad record.
 
 import { isValidDate, isValidTime, toEpoch } from "./dates";
-import { EXPENSE_CATEGORIES, FundMove, INCOME_CATEGORIES, Kind, KindData, OwedMove, PotData, PotMove, PotRule, PotSplit, PotType, Relation, RELATIONS } from "./kinds";
+import { EXPENSE_CATEGORIES, FundMove, INCOME_CATEGORIES, isKind, Kind, KindData, OwedMove, PotData, PotMove, PotRule, PotSplit, PotType, Relation, RELATIONS } from "./kinds";
 import { potMoveFor } from "./pots";
+import { cleanChange, describeRecord, KIND_SPECS, recordDoc, type Found } from "./assist";
+import { normalize, scoreDoc } from "./search";
 
 // from_fund on an item or an expense: bought with money someone gave you; "new" = the money given
 // in the same capture, otherwise the id of a hisaab still open. pot on an expense: the pot it comes
@@ -27,10 +29,14 @@ export type Action =
   // your own money with someone: kept for you or lent (owed), and a step on one you have
   // (owed_move: took some back / paid back, or gave / lent more); owed is its id
   | { type: "owed"; owed_type: "keeping" | "loan"; who: string; amount: number; date: string; due?: string | null; account?: "cash" | "bank" | "card" | "wallet"; note?: string }
-  | { type: "owed_move"; owed: string; move: "back" | "more"; amount: number; date: string; note?: string };
+  | { type: "owed_move"; owed: string; move: "back" | "more"; amount: number; date: string; note?: string }
+  // something you already have, changed (set: only the fields that change) or deleted; id is one of
+  // the records the app sent with the text (ctx.get), title what it was called
+  | { type: "change"; id: string; kind: Kind; set: Record<string, unknown>; title: string }
+  | { type: "remove"; id: string; kind: Kind; title: string };
 
 export type ActionType = Action["type"];
-export const ACTION_TYPES: ActionType[] = ["todo", "item", "event", "reminder", "money", "note", "clip", "date", "fund", "pot", "pot_move", "owed", "owed_move"];
+export const ACTION_TYPES: ActionType[] = ["todo", "item", "event", "reminder", "money", "note", "clip", "date", "fund", "pot", "pot_move", "owed", "owed_move", "change", "remove"];
 
 // Where each action lands, in words the screens use.
 export const ACTION_AREA: Record<ActionType, string> = {
@@ -47,6 +53,8 @@ export const ACTION_AREA: Record<ActionType, string> = {
   pot_move: "Pots",
   owed: "With others",
   owed_move: "With others",
+  change: "Change",
+  remove: "Delete",
 };
 
 const str = (v: unknown, max = 500) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : "");
@@ -74,11 +82,14 @@ const category = (v: unknown, type: "expense" | "income") => {
 
 // ctx.funds: the ids of the hisaabs still open, the only ones an action may point at; ctx.pots:
 // the ids of your pots; ctx.owed: the ids of your money with others (kept or lent), still open
+// ctx.get: one of the records the app sent with the text (what you just added or changed, and what
+// matches your words), the only ones a change or a deletion may name
 export interface CaptureCtx {
   today: string;
   funds?: string[];
   pots?: string[];
   owed?: string[];
+  get?: (id: string) => Found | null;
 }
 const fundRef = (v: unknown, ctx: CaptureCtx) => {
   const s = str(v, 64);
@@ -228,6 +239,22 @@ export function cleanAction(raw: any, ctx: CaptureCtx): Action | null {
       if (account) o.account = account;
       return o;
     }
+    case "change":
+    case "update":
+    case "edit": {
+      // checked like the assistant's changes, against the records the app sent
+      if (!ctx.get) return null;
+      const c = cleanChange({ op: "update", id: raw.id, set: raw.set ?? raw.data ?? raw.fields }, { today: ctx.today, get: ctx.get });
+      if ("error" in c || c.change.op !== "update") return null;
+      return { type: "change", id: c.change.id, kind: c.change.kind, set: c.change.set, title: c.change.title };
+    }
+    case "remove":
+    case "delete": {
+      if (!ctx.get) return null;
+      const c = cleanChange({ op: "remove", id: raw.id }, { today: ctx.today, get: ctx.get });
+      if ("error" in c || c.change.op !== "remove") return null;
+      return { type: "remove", id: c.change.id, kind: c.change.kind, title: c.change.title };
+    }
     case "owed_move": {
       const owed = str(raw.owed ?? raw.id, 64);
       const amount = amountOf(raw.amount);
@@ -240,9 +267,17 @@ export function cleanAction(raw: any, ctx: CaptureCtx): Action | null {
 }
 
 export function cleanActions(raw: unknown, ctx: CaptureCtx, max = 20): Action[] {
+  // one change or deletion per record: the first that names it
+  const named = new Set<string>();
   const list = (Array.isArray(raw) ? raw : [])
     .map((a) => cleanAction(a, ctx))
     .filter((a): a is Action => !!a)
+    .filter((a) => {
+      if (a.type !== "change" && a.type !== "remove") return true;
+      if (named.has(a.id)) return false;
+      named.add(a.id);
+      return true;
+    })
     .slice(0, max);
   // "new" points at money given in this same capture; with none, or more than one, there's
   // nothing to point at
@@ -344,6 +379,8 @@ export function actionToRecords(a: Action, ctx: { currency: string; people: Pers
       ];
     }
     case "owed_move":
+    case "change":
+    case "remove":
       return [];
   }
 }
@@ -362,6 +399,9 @@ export function saveActions(
     addMore: (fundId: string, move: FundMove) => void;
     addPotMove?: (potId: string, move: PotMove) => void;
     addOwedMove?: (owedId: string, move: OwedMove) => void;
+    // something you already have: changed (only the fields in set) or deleted
+    update?: (id: string, kind: Kind, set: Record<string, unknown>) => void;
+    remove?: (id: string, kind: Kind) => void;
     autoSplit?: (amount: number, date: string) => PotSplit[];
     potColor?: number;
   },
@@ -390,6 +430,14 @@ export function saveActions(
       if (ctx.addOwedMove) ctx.addOwedMove(a.owed, owedMoveOf(a));
       continue;
     }
+    if (a.type === "change") {
+      if (ctx.update) ctx.update(a.id, a.kind, a.set);
+      continue;
+    }
+    if (a.type === "remove") {
+      if (ctx.remove) ctx.remove(a.id, a.kind);
+      continue;
+    }
     if (a.type === "pot_move") {
       const mv = potMoveFor(a.from === null ? null : potOf(a.from), a.to === null ? null : potOf(a.to), a.amount, a.date, a.note);
       if (mv && ctx.addPotMove) ctx.addPotMove(mv.pot_id, mv.move);
@@ -404,4 +452,105 @@ export function saveActions(
     }
   }
   return made;
+}
+
+// ---------- what capture is shown of what you already have ----------
+
+// A record as capture sees it: its data with long text and long lists cut short (enough to name it
+// and to check a change against it; the app checks a change again against the whole record when
+// it saves), and when it was last saved.
+export type CaptureRecord = { id: string; kind: Kind; data: any; updated_at: number };
+const MAX_FIELD = 300;
+const MAX_LIST = 12;
+export function compactRecord(rec: { id: string; kind: Kind; data: any; updated_at?: number }): CaptureRecord {
+  const cut = (v: unknown, depth: number): unknown => {
+    if (typeof v === "string") return v.length > MAX_FIELD ? v.slice(0, MAX_FIELD) : v;
+    if (Array.isArray(v)) return depth > 2 ? [] : v.slice(-MAX_LIST).map((x) => cut(x, depth + 1));
+    if (v && typeof v === "object") {
+      const o: Record<string, unknown> = {};
+      for (const [k, x] of Object.entries(v as Record<string, unknown>)) o[k] = cut(x, depth + 1);
+      return o;
+    }
+    return v;
+  };
+  return { id: rec.id, kind: rec.kind, data: cut(rec.data, 0), updated_at: Number(rec.updated_at) || 0 };
+}
+
+// words that say what to do rather than what it's about, in English and Roman Urdu
+const NOT_ABOUT = new Set(
+  "the a an and or of to for in on at by with from my me i it its this that these those just now added add made make change changed set put fix edit update delete remove removed cancel was were is are be been has have had did do please pls instead not no yes last latest new old one ones thing entry record item rupee rupees rs pkr usd dollar dollars wala wali wale ka ki ke ko ne se mein main hai hain tha thi the kar karo kardo kar do diya diye abhi wo woh ye yeh aur ya bhi".split(" "),
+);
+const numbersIn = (s: string) => (s.replace(/(\d),(?=\d{3})/g, "$1").match(/\d+(?:\.\d+)?/g) || []).map(Number).filter((n) => n > 0);
+const numbersOf = (data: any): number[] => {
+  const out: number[] = [];
+  for (const k of ["amount", "price", "target", "opening", "minutes", "km", "litres", "rate"]) if (typeof data?.[k] === "number") out.push(data[k]);
+  return out;
+};
+
+// What capture is shown of what you already have, so "the 1500 top-up I just added, make it 2000"
+// or "delete the dentist on Friday" can name it: the ones saved most recently (newest first), then
+// the ones that best match the words (a number in the text that is a record's amount counts a
+// lot). At most `max`, deleted ones never.
+export function captureRecords<R extends { id: string; kind: Kind; data: any; updated_at?: number; deleted?: number | boolean }>(records: R[], text: string, opts: { now?: number; recent?: number; matches?: number; max?: number } = {}): CaptureRecord[] {
+  const now = opts.now ?? Date.now();
+  const max = opts.max ?? 30;
+  const live = records.filter((r) => r && !r.deleted && isKind(r.kind));
+  const recentN = opts.recent ?? 12;
+  const recent = live
+    .filter((r) => now - (Number(r.updated_at) || 0) < 3 * 86400000)
+    .sort((a, b) => (Number(b.updated_at) || 0) - (Number(a.updated_at) || 0))
+    .slice(0, recentN);
+  const tokens = Array.from(new Set(normalize(text).split(/[^a-z0-9\u0600-\u06ff]+/).filter((w) => w.length >= 3 && !NOT_ABOUT.has(w) && !/^\d+$/.test(w))));
+  const nums = numbersIn(text);
+  const scored: { r: R; score: number }[] = [];
+  if (tokens.length || nums.length) {
+    for (const r of live) {
+      let score = 0;
+      if (tokens.length) {
+        const doc = recordDoc(r);
+        for (const t of tokens) score += scoreDoc(doc, t) > 0 ? 10 + Math.min(10, scoreDoc(doc, t) / 5) : 0;
+      }
+      if (nums.length && numbersOf(r.data).some((n) => nums.includes(n))) score += 25;
+      if (score > 0) scored.push({ r, score: score + Math.max(0, 5 - (now - (Number(r.updated_at) || 0)) / 86400000) });
+    }
+    scored.sort((a, b) => b.score - a.score);
+  }
+  const out: R[] = [];
+  const seen = new Set<string>();
+  const take = (r: R) => {
+    if (out.length >= max || seen.has(r.id)) return;
+    seen.add(r.id);
+    out.push(r);
+  };
+  for (const r of recent) take(r);
+  for (const h of scored.slice(0, opts.matches ?? 18)) take(h.r);
+  return out.map(compactRecord);
+}
+
+// the records capture was shown, as what cleaning needs (cleanActions' ctx.get)
+export function captureGetter(records: { id: string; kind: Kind; data: any }[]): (id: string) => Found | null {
+  const byId = new Map<string, Found>();
+  for (const r of records) if (r && typeof r.id === "string" && isKind(r.kind) && r.data && typeof r.data === "object") byId.set(r.id, { kind: r.kind, data: r.data });
+  return (id) => byId.get(id) || null;
+}
+
+// the records capture was shown, one line each, for the AI: id, what it is, and how long ago it
+// was saved ("just added" means the newest that fits)
+export function captureRecordLines(records: CaptureRecord[], opts: { currency: string; today: string; now?: number }): string[] {
+  const now = opts.now ?? Date.now();
+  const ago = (t: number) => {
+    const m = Math.max(0, Math.round((now - t) / 60000));
+    if (!t) return "";
+    if (m < 2) return "saved just now";
+    if (m < 60) return `saved ${m} min ago`;
+    const h = Math.round(m / 60);
+    if (h < 24) return `saved ${h} h ago`;
+    const d = Math.round(h / 24);
+    return `saved ${d} day${d === 1 ? "" : "s"} ago`;
+  };
+  return records.map((r) => {
+    const w = describeRecord(r.kind, r.data, { currency: opts.currency, today: opts.today });
+    const label = KIND_SPECS[r.kind] ? KIND_SPECS[r.kind].label : r.kind;
+    return `id ${r.id}: ${label} · ${[w.title, w.detail, ago(r.updated_at)].filter(Boolean).join(" · ")}`;
+  });
 }

@@ -11,7 +11,7 @@ const listen = (channel: string, cb: (...a: any[]) => void) => {
   };
 };
 
-const EVENTS: Record<string, string> = { command: CH.evCommand, window: CH.evWindow, "quick-shown": CH.evQuickShown, prefs: CH.evPrefs, "shortcut-key": CH.evShortcutKey };
+const EVENTS: Record<string, string> = { command: CH.evCommand, window: CH.evWindow, "quick-shown": CH.evQuickShown, "quick-records": CH.evQuickRecords, prefs: CH.evPrefs, "shortcut-key": CH.evShortcutKey };
 
 const bridge: Bridge = {
   app: {
@@ -61,6 +61,8 @@ const bridge: Bridge = {
     setContext: (ctx) => ipcRenderer.send(CH.quickSetContext, ctx),
     save: (drafts, say) => ipcRenderer.invoke(CH.quickSave, drafts, say),
     toMain: (cmd) => ipcRenderer.send(CH.quickToMain, cmd),
+    records: (text) => ipcRenderer.invoke(CH.quickRecords, text),
+    answerRecords: (id, records) => ipcRenderer.send(CH.quickRecordsAnswer, id, records),
   },
   badge: (n) => ipcRenderer.send(CH.badge, n),
   shortcuts: { record: (on) => ipcRenderer.send(CH.shortcutsRecord, !!on) },

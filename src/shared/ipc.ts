@@ -106,8 +106,14 @@ export interface QuickContext {
 // a record for the main window to make. ref: a stand-in id other drafts in the same batch may point
 // at (fund_id, paid_from, pot_id, a split's pots); kind "fund_more" adds money to a hisaab you have:
 // data { fund_id, move }; kind "pot_move" moves money between pots: data { pot_id, move }; kind
-// "owed_move" is a step on your money with someone: data { owed_id, move }
+// "owed_move" is a step on your money with someone: data { owed_id, move }; kind "update" changes
+// something you already have: data { id, kind, set } (only those fields); kind "remove" deletes
+// one: data { id, kind }. The main window checks those again against its records.
 export type Draft = { kind: string; data: any; ref?: string };
+
+// something you already have, as Quick capture is shown it (core's CaptureRecord): long text and
+// long lists cut short, and when it was last saved
+export type QuickRecord = { id: string; kind: string; data: any; updated_at: number };
 
 // a command from the tray, the menu, a notification or the quick window, for the main window
 export type Command =
@@ -194,6 +200,11 @@ export interface Bridge {
     setContext(ctx: QuickContext): void;
     save(drafts: Draft[], say: string): Promise<boolean>;
     toMain(cmd: Command): void;
+    // what you already have that these words may be about, from the main window (at most 30;
+    // none if it isn't open or doesn't answer in time)
+    records(text: string): Promise<QuickRecord[]>;
+    // the main window's answer to a "quick-records" request
+    answerRecords(id: number, records: QuickRecord[]): void;
   };
   badge(count: number): void;
   // recording a shortcut in Settings: the keys come as "shortcut-key" events until it's turned off
@@ -201,6 +212,8 @@ export interface Bridge {
   on(event: "command", cb: (cmd: Command) => void): () => void;
   on(event: "window", cb: (s: WindowState) => void): () => void;
   on(event: "quick-shown", cb: () => void): () => void;
+  // the main window: Quick capture asks which of your records some words may be about
+  on(event: "quick-records", cb: (req: { id: number; text: string }) => void): () => void;
   on(event: "prefs", cb: (p: Prefs) => void): () => void;
   on(event: "shortcut-key", cb: (k: ShortcutKey) => void): () => void;
 }
@@ -249,12 +262,15 @@ export const CH = {
   quickSetContext: "quick:set-context",
   quickSave: "quick:save",
   quickToMain: "quick:to-main",
+  quickRecords: "quick:records",
+  quickRecordsAnswer: "quick:records-answer",
   badge: "badge",
   shortcutsRecord: "shortcuts:record",
   // main -> renderer
   evCommand: "ev:command",
   evWindow: "ev:window",
   evQuickShown: "ev:quick-shown",
+  evQuickRecords: "ev:quick-records",
   evPrefs: "ev:prefs",
   evShortcutKey: "ev:shortcut-key",
 } as const;

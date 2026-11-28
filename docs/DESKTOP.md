@@ -32,7 +32,13 @@ main process (Node)                       screens (Chromium, sandboxed)
   quiet hours and shows missed ones when the computer wakes.
 - **Quick capture** is a second, frameless window, created at start and shown by the global
   shortcut. It keeps no records: what you save is sent to the main window to create, so it syncs
-  like everything else.
+  like everything else. To change or delete something you have ("make that 2000"), it asks the
+  main window which records the words may be about (`quick.records(text)`: the main process passes
+  the question on and waits up to 2.5 s; only the quick window may ask and only the main window
+  answer, with core's `captureRecords`), sends them with the words, and saves a change as an
+  `update` draft (`{ id, kind, set }`) or a `remove` draft that the main window checks again
+  (`lib/proposals.ts` `applyChange`) and makes, with Undo on the toast. Capture does the same
+  with the records it has.
 - **The assistant** (`/api/operator/*`) streams a run's events with a long poll. A step that
   needs approval shows in the chat and in a banner on every page; approving calls
   `confirmIdentity()`: Touch ID on a Mac that has it, otherwise your account password, which the

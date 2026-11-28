@@ -955,4 +955,51 @@ ok("owed: what's in your hands this month, after what went to others and came ba
   assert.strictEqual(c.flowMoved(c.owedFlow([abu], "2026-09", "PKR")), false);
   assert.deepStrictEqual(c.owedFlow([abu, ali], "2026", "PKR"), { given: 201000, back: 20000, forgiven: 5000 }, "a whole year");
 });
+ok("capture: changes and deletes something you already have, only one it was shown", () => {
+  const now = Date.UTC(2026, 10, 28, 12, 0);
+  const recs = [
+    { id: "mClaude1", kind: "money", updated_at: now - 3 * 60000, data: { type: "expense", amount: 1500, currency: "PKR", category: "Bills & utilities", note: "Claude top-up", date: "2026-11-28", account: "cash" } },
+    { id: "mFuel01", kind: "money", updated_at: now - 5 * 86400000, data: { type: "expense", amount: 2500, currency: "PKR", category: "Transport", note: "Fuel", date: "2026-11-23", account: "cash" } },
+    { id: "eDent01", kind: "event", updated_at: now - 9 * 86400000, data: { title: "Dentist", date: "2026-12-04", time: "11:00" } },
+    { id: "tGone01", kind: "todo", deleted: 1, updated_at: now - 60000, data: { title: "Gone", done: false } },
+    { id: "nLong01", kind: "note", updated_at: now - 86400000, data: { title: "Long", body: "x".repeat(5000), tags: [] } },
+  ];
+  // what capture is shown: the newest first, then what matches the words; a number that is an amount counts
+  const shown = c.captureRecords(recs, "the 1500 rupee topup for claude i just added make that 2000", { now });
+  assert.strictEqual(shown[0].id, "mClaude1", "the newest");
+  assert.ok(!shown.some((r) => r.id === "tGone01"), "never a deleted one");
+  assert.ok(shown.find((r) => r.id === "nLong01").data.body.length <= 300, "long text cut short");
+  const dentist = c.captureRecords(recs, "move the dentist to monday", { now, recent: 0 });
+  assert.deepStrictEqual(dentist.map((r) => r.id), ["eDent01"], "an older one, found by its words");
+  assert.deepStrictEqual(c.captureRecords(recs, "fuel was 2500 not 2000", { now, recent: 0 })[0].id, "mFuel01", "found by its amount");
+  // the lines the AI reads
+  const lines = c.captureRecordLines(shown.slice(0, 1), { currency: "PKR", today: "2026-11-28", now });
+  assert.ok(/^id mClaude1: Money · Claude top-up · .*1,500.* · saved 3 min ago$/.test(lines[0]), lines[0]);
+  // cleaning: only what it was shown, only real fields
+  const get = c.captureGetter(shown.concat(dentist));
+  const acts = c.cleanActions(
+    [
+      { type: "change", id: "mClaude1", set: { amount: 2000, colour: "red" } },
+      { type: "change", id: "mClaude1", set: { amount: 9 } },
+      { type: "change", id: "mFuel01", set: { amount: 0 } },
+      { type: "change", id: "notShown1", set: { amount: 5 } },
+      { type: "remove", id: "eDent01" },
+      { type: "delete", id: "tGone01" },
+      { type: "todo", title: "Pay the card" },
+    ],
+    { today: "2026-11-28", get },
+  );
+  assert.deepStrictEqual(acts.map((a) => a.type), ["change", "remove", "todo"], JSON.stringify(acts));
+  assert.deepStrictEqual(acts[0], { type: "change", id: "mClaude1", kind: "money", set: { amount: 2000 }, title: "Claude top-up" });
+  assert.strictEqual(acts[1].title, "Dentist");
+  // without what it was shown, no change can be made
+  assert.deepStrictEqual(c.cleanActions([{ type: "change", id: "mClaude1", set: { amount: 2000 } }], { today: "2026-11-28" }), []);
+  // the card's words
+  assert.strictEqual(c.changeWords("money", recs[0].data, { amount: 2000 }, { currency: "PKR", today: "2026-11-28" }), "Amount Rs 2,000".replace("Rs 2,000", "Rs 1,500 → Rs 2,000"));
+  // saving: the change and the deletion go to the app, nothing new is made for them
+  const done = [];
+  const made = c.saveActions(acts, { currency: "PKR", people: [], create: (k) => (done.push(["create", k]), "new1"), addMore() {}, update: (id, kind, set) => done.push(["update", id, kind, set]), remove: (id) => done.push(["remove", id]) });
+  assert.deepStrictEqual(done, [["update", "mClaude1", "money", { amount: 2000 }], ["remove", "eDent01"], ["create", "todo"]]);
+  assert.deepStrictEqual(made, ["new1"]);
+});
 console.log(`core: ${n} checks passed`);

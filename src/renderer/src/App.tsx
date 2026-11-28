@@ -2,11 +2,13 @@
 // from the tray, the menu, notifications and Quick capture arrive here.
 import { lazy, Suspense, useEffect, useState, type ComponentType } from "react";
 import { motion } from "motion/react";
-import { actionToRecords, isKind } from "@myapp/core";
+import { actionToRecords, captureRecords, isKind } from "@myapp/core";
 import { talk } from "@/lib/talk";
 import { addMove, useFunds } from "@/lib/funds";
 import { autoSplit, createPot, movePot, usePots } from "@/lib/pots";
 import { owedStep, useOwed } from "@/lib/owed";
+import { applyChange } from "@/lib/proposals";
+import { savedWord } from "@/lib/capture";
 import type { Command } from "@shared/ipc";
 import { useApplyTheme } from "@/theme";
 import { page as pageMotion } from "@/theme/motion";
@@ -126,8 +128,21 @@ function handleCommand(cmd: Command) {
     const made = new Map<string, string>();
     const real = (v: unknown) => (typeof v === "string" && made.has(v) ? made.get(v) : v);
     let n = 0;
+    // changes and deletes of what you already have: checked again here, and each can be undone
+    const undos: (() => void)[] = [];
+    let missed = 0;
     for (const d of cmd.drafts) {
       if (!d || typeof d.kind !== "string" || !d.data || typeof d.data !== "object") continue;
+      if (d.kind === "update" || d.kind === "remove") {
+        const { id, kind, set } = d.data;
+        if (typeof id !== "string" || !isKind(kind)) continue;
+        const r = d.kind === "update" ? applyChange({ op: "update", id, kind, set: set && typeof set === "object" ? set : {}, title: "" }) : applyChange({ op: "remove", id, kind, title: "" });
+        if (r.ok) {
+          undos.push(r.undo);
+          n++;
+        } else missed++;
+        continue;
+      }
       if (d.kind === "fund_more") {
         const m = d.data.move || {};
         if (typeof d.data.fund_id === "string" && Number(m.amount) > 0) void addMove(d.data.fund_id, "more", Number(m.amount), m.note, m.date);
@@ -161,7 +176,9 @@ function handleCommand(cmd: Command) {
       if (typeof d.ref === "string") made.set(d.ref, rec.id);
       n++;
     }
-    if (n) toast.success(cmd.say || (n === 1 ? "Saved" : `Saved ${n} things`));
+    if (missed) toast.error(savedWord(n, missed));
+    else if (undos.length) toast.undo(cmd.say || savedWord(n), () => undos.slice().reverse().forEach((u) => u()));
+    else if (n) toast.success(cmd.say || savedWord(n));
   }
 }
 
@@ -183,6 +200,8 @@ function ShellEffects() {
     startAlerts();
     return bridge.on("command", handleCommand);
   }, []);
+  // Quick capture asks which of your records some words may be about ("make that 2000")
+  useEffect(() => bridge.on("quick-records", ({ id, text }) => bridge.quick.answerRecords(id, captureRecords(Object.values(useRecords.getState().byId), text))), []);
   // what the Quick capture window needs to know
   useEffect(() => {
     bridge.quick.setContext({

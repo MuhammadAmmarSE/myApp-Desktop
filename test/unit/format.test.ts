@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { initials, ordinal, readingTime } from "@/lib/format";
-import { describe as describeAction, remember } from "@/lib/capture";
+import { describe as describeAction, remember, savedWord } from "@/lib/capture";
 
 describe("format", () => {
   it("ordinals", () => {
@@ -23,6 +23,23 @@ describe("capture cards", () => {
     expect(describeAction({ type: "item", name: "Milk", qty: "2", list: "grocery", mode: "store", today: true }, "PKR")).toEqual({ title: "Milk (2)", edit: "name", detail: "Grocery · buy today" });
     expect(describeAction({ type: "money", money_type: "expense", amount: 1200, category: "Fuel", note: "Fuel", date: "2026-11-26" } as never, "PKR").detail).toMatch(/^Spent .*1,200 · Fuel · /);
     expect(describeAction({ type: "clip", text: "ABC-123", tags: [] } as never, "PKR")).toEqual({ title: "ABC-123", edit: "text", detail: "Saved text" });
+  });
+  it("a change or a delete of something you have says what changes, and can't be reworded", () => {
+    const was = { kind: "money" as const, data: { type: "expense", amount: 1500, category: "Bills", note: "Claude top-up", date: "2026-11-26", currency: "PKR" } };
+    const get = (id: string) => (id === "m1" ? was : null);
+    const change = describeAction({ type: "change", id: "m1", kind: "money", set: { amount: 2000 }, title: "Claude top-up" }, "PKR", undefined, undefined, undefined, undefined, get);
+    expect(change).toEqual({ title: "Claude top-up", edit: "", area: "Change · Money", detail: "Amount Rs 1,500 → Rs 2,000" });
+    const remove = describeAction({ type: "remove", id: "m1", kind: "money", title: "Claude top-up" }, "PKR", undefined, undefined, undefined, undefined, get);
+    expect(remove.area).toBe("Delete · Money");
+    expect(remove.edit).toBe("");
+    expect(remove.detail).toMatch(/^Will be deleted · /);
+  });
+  it("says what was saved, and what couldn't be", () => {
+    expect(savedWord(1)).toBe("Saved");
+    expect(savedWord(3)).toBe("Saved 3 things");
+    expect(savedWord(2, 1)).toBe("Saved 2 things. One was not here any more");
+    expect(savedWord(0, 1)).toBe("Not saved: it isn't here any more");
+    expect(savedWord(0, 2)).toBe("Not saved: those aren't here any more");
   });
   it("remembers what you typed, newest first, without repeats", () => {
     expect(remember(["b", "a"], "a")).toEqual(["a", "b"]);

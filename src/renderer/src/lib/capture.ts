@@ -1,12 +1,14 @@
 // What Capture and Quick capture share: asking the server to sort out plain words, and how each
 // proposed action is shown. The server cleans what the AI says; it is cleaned again here
-// (core's cleanActions), shown, and only what you keep is saved.
-import { ArrowRightLeft, Banknote, BellRing, Bookmark, CalendarDays, Cake, CheckSquare, HandCoins, NotebookPen, PiggyBank, ShoppingCart, Wallet, type LucideIcon } from "lucide-react";
-import { cleanActions, dayWord, isoDate, isoTime, money, monthDay, POT_TYPE_META, ruleWords, time12, WEEKDAYS_LONG, type Action, type ActionType, type PersonRef, type PotSplit, type PotType } from "@myapp/core";
+// (core's cleanActions), shown, and only what you keep is saved. Besides new things, an action can
+// change or delete something you already have ("the 1500 top-up I just added, make it 2000"): the
+// records the words may be about go with the words, and only one of those can be changed.
+import { ArrowRightLeft, Banknote, BellRing, Bookmark, CalendarDays, Cake, CheckSquare, HandCoins, NotebookPen, PencilLine, PiggyBank, ShoppingCart, Trash2, Wallet, type LucideIcon } from "lucide-react";
+import { captureGetter, changeWords, cleanActions, dayWord, describeRecord, isoDate, isoTime, KIND_SPECS, money, monthDay, POT_TYPE_META, ruleWords, time12, WEEKDAYS_LONG, type Action, type ActionType, type CaptureRecord, type Found, type PersonRef, type PotSplit, type PotType } from "@myapp/core";
 import { api } from "./api";
 
-export const ACTION_ICON: Record<ActionType, LucideIcon> = { todo: CheckSquare, item: ShoppingCart, event: CalendarDays, reminder: BellRing, money: Wallet, note: NotebookPen, clip: Bookmark, date: Cake, fund: HandCoins, pot: PiggyBank, pot_move: ArrowRightLeft, owed: Banknote, owed_move: Banknote };
-export const ACTION_AREA: Record<ActionType, string> = { todo: "To-do", item: "List", event: "Calendar", reminder: "Reminder", money: "Money", note: "Note", clip: "Saved", date: "Date", fund: "Hisaab", pot: "New pot", pot_move: "Pots", owed: "With others", owed_move: "With others" };
+export const ACTION_ICON: Record<ActionType, LucideIcon> = { todo: CheckSquare, item: ShoppingCart, event: CalendarDays, reminder: BellRing, money: Wallet, note: NotebookPen, clip: Bookmark, date: Cake, fund: HandCoins, pot: PiggyBank, pot_move: ArrowRightLeft, owed: Banknote, owed_move: Banknote, change: PencilLine, remove: Trash2 };
+export const ACTION_AREA: Record<ActionType, string> = { todo: "To-do", item: "List", event: "Calendar", reminder: "Reminder", money: "Money", note: "Note", clip: "Saved", date: "Date", fund: "Hisaab", pot: "New pot", pot_move: "Pots", owed: "With others", owed_move: "With others", change: "Change", remove: "Delete" };
 
 // a hisaab still open, as Capture tells the server about it (left: what's with you, below 0 owed)
 export type OpenFund = { id: string; from: string; purpose: string; left: number };
@@ -45,8 +47,10 @@ export function whoseOf(actions: Action[], keep: boolean[], funds: OpenFund[]) {
   };
 }
 
-// the words a card shows, and which field the title edits. rules: how an income with no split of
-// its own is split by your pots' rules ([] = not split); true = it is, but the split isn't known here
+// the words a card shows, and which field the title edits ("" = it can't be edited here: a change
+// or a delete of something you have). rules: how an income with no split of its own is split by
+// your pots' rules ([] = not split); true = it is, but the split isn't known here. saved: something
+// you already have, as it is now; area: the card's label when it isn't the action's own
 export function describe(
   a: Action,
   currency: string,
@@ -54,7 +58,8 @@ export function describe(
   potName: (ref: string | null) => string = () => "a pot",
   rules: (amount: number) => PotSplit[] | true = () => [],
   owed: OpenOwed[] = [],
-): { title: string; edit: string; detail: string } {
+  saved: (id: string) => Found | null = () => null,
+): { title: string; edit: string; detail: string; area?: string } {
   const theirs = (ref?: string) => (whose(ref) ? ` · with ${whose(ref)} money` : "");
   const splitWords = (sp: { name: string; amount: number }[]) => sp.map((x) => `${x.name} ${money(x.amount, currency)}`).join(", ");
   switch (a.type) {
@@ -109,6 +114,15 @@ export function describe(
       const after = o ? (a.move === "more" ? o.left + a.amount : Math.max(0, o.left - a.amount)) : null;
       return { title: a.note || who, edit: "note", detail: [word, dayWord(a.date), after != null ? `${money(after, currency)} left with ${who}` : ""].filter(Boolean).join(" · ") };
     }
+    case "change": {
+      const was = saved(a.id);
+      return { title: a.title, edit: "", area: `Change · ${KIND_SPECS[a.kind].label}`, detail: changeWords(a.kind, was ? was.data : null, a.set, { currency }) };
+    }
+    case "remove": {
+      const was = saved(a.id);
+      const w = was ? describeRecord(a.kind, was.data, { currency }).detail : "";
+      return { title: a.title, edit: "", area: `Delete · ${KIND_SPECS[a.kind].label}`, detail: ["Will be deleted", w].filter(Boolean).join(" · ") };
+    }
   }
 }
 
@@ -117,15 +131,17 @@ export function describe(
 export type CaptureResult = { summary: string; reply: string; assistant: boolean; actions: Action[]; speak?: string; speak_done?: string };
 
 // revise: what was proposed for this text and what you said about it ("make it 30,000"): the whole
-// result comes back with the change made
+// result comes back with the change made. records: what you already have that the words may be
+// about (core's captureRecords); a change or a delete can only name one of those
 export async function sortOut(
   text: string,
-  ctx: { currency: string; people: PersonRef[]; funds?: OpenFund[]; pots?: OpenPot[]; owed?: OpenOwed[]; spoken?: boolean },
+  ctx: { currency: string; people: PersonRef[]; funds?: OpenFund[]; pots?: OpenPot[]; owed?: OpenOwed[]; records?: CaptureRecord[]; spoken?: boolean },
   revise?: { actions: Action[]; correction: string },
 ): Promise<CaptureResult> {
   const funds = (ctx.funds || []).slice(0, 20);
   const pots = (ctx.pots || []).slice(0, 30);
   const owed = (ctx.owed || []).slice(0, 20);
+  const records = (ctx.records || []).slice(0, 30);
   const now = new Date();
   const r = await api<{ summary?: string; reply?: string; assistant?: boolean; actions?: Action[]; speak?: string; speak_done?: string }>(
     "POST",
@@ -142,13 +158,14 @@ export async function sortOut(
         funds,
         pots: pots.map((p) => ({ id: p.id, name: p.name, type: p.type, balance: p.balance })),
         owed,
+        records,
         spoken: ctx.spoken === true,
       },
     },
     { timeoutMs: 60000 },
   );
   return {
-    actions: cleanActions(r.actions, { today: isoDate(now), funds: funds.map((f) => f.id), pots: pots.map((p) => p.id), owed: owed.map((o) => o.id) }),
+    actions: cleanActions(r.actions, { today: isoDate(now), funds: funds.map((f) => f.id), pots: pots.map((p) => p.id), owed: owed.map((o) => o.id), get: captureGetter(records) }),
     summary: typeof r.summary === "string" ? r.summary : "",
     reply: typeof r.reply === "string" ? r.reply.trim() : "",
     assistant: r.assistant === true,
@@ -159,3 +176,12 @@ export async function sortOut(
 
 // what you typed, kept so it can be run again (newest first, no repeats)
 export const remember = (list: string[], text: string, max = 8) => [text, ...list.filter((t) => t !== text)].slice(0, max);
+
+// what a save says: "Saved", "Saved 3 things", and how many changes or deletes couldn't be made
+// (what they were about isn't here any more)
+export function savedWord(n: number, missed = 0) {
+  if (!missed) return n === 1 ? "Saved" : `Saved ${n} things`;
+  const lost = `${missed === 1 ? "One was" : `${missed} were`} not here any more`;
+  if (n > 0) return `Saved ${n === 1 ? "1 thing" : `${n} things`}. ${lost}`;
+  return missed === 1 ? "Not saved: it isn't here any more" : "Not saved: those aren't here any more";
+}

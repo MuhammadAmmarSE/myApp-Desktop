@@ -184,6 +184,13 @@ function captureTurn(body) {
       actions: [{ type: "owed", owed_type: "loan", who: lent[1], amount: Number(lent[2]), date: day(0) }].concat(took ? [{ type: "owed_move", owed: owedId(took[2]), move: "back", amount: Number(took[1]), date: day(0) }] : []),
     };
   }
+  // something you already have, changed or deleted: "spent 1500 on a Claude top-up" saves it;
+  // "… make that 2000" changes it and "delete the Claude top-up" deletes it (its id is in what the
+  // app sent, as the real AI sees it)
+  const savedId = (title) => (sys.match(new RegExp(`id ([\\w-]+): Money · ${title}`)) || [])[1];
+  if (/spent 1500 on a claude top-up/i.test(text)) return { summary: "Your Claude top-up.", actions: [{ type: "money", money_type: "expense", amount: 1500, category: "Bills", note: "Claude top-up", date: day(0) }] };
+  if (/make that 2000/i.test(text)) return { summary: "The Claude top-up, 2,000 instead of 1,500.", actions: [{ type: "change", id: savedId("Claude top-up"), set: { amount: "2,000" } }] };
+  if (/delete the claude top-up/i.test(text)) return { summary: "The Claude top-up, deleted.", actions: [{ type: "remove", id: savedId("Claude top-up") }] };
   if (/various load/i.test(text)) return { summary: "What you paid.", actions: [{ type: "money", money_type: "expense", amount: 30000, category: "Other", note: "Paid to various load", date: day(0) }] };
   return {
     summary: "Two things to buy today, a reminder and what you paid.",

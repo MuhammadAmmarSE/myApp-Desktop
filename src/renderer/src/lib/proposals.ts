@@ -62,8 +62,9 @@ export function decisionsOf(runId: number, p: ProposalItem, pending: Record<stri
   return out;
 }
 
-// one change, saved: { ok, id, undo } or why it couldn't be
-function apply(change: Change): { ok: true; id: string; undo: () => void } | { ok: false; why: string } {
+// one change, saved: { ok, id, undo } or why it couldn't be. Capture and Quick capture use it too,
+// for a change or a delete of something you already have
+export function applyChange(change: Change): { ok: true; id: string; undo: () => void } | { ok: false; why: string } {
   const s = useRecords.getState();
   const get = (id: string) => {
     const r = s.byId[id];
@@ -133,7 +134,7 @@ export function decide(runId: number, p: ProposalItem, saveIdx: number[], skipId
   for (const i of saveIdx) {
     const change = p.changes[i];
     if (!change) continue;
-    const r = apply(change);
+    const r = applyChange(change);
     if (!r.ok) {
       failed.push({ index: i, why: r.why });
       continue;

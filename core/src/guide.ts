@@ -44,6 +44,7 @@ export const FEATURES: Feature[] = [
     where: "Phone: the round button in the middle of the tabs. Computer: Capture in the sidebar, or Quick capture over any app with Ctrl/⌘ ⇧ Space.",
     how: [
       "Each thing it found is a card: edit the wording, untick what you don't want, then Save.",
+      "It changes or deletes what you already saved too (\"the 1500 top-up I just added, make that 2000\", \"delete the dentist on Friday\"): the card says what changes, and Undo puts it back.",
       "If the AI can't be reached, Save as a note keeps the text (tagged inbox); later, Send to AI on the note turns it into records in one tap.",
       "Questions get a short answer; server work is handed to the Assistant.",
       "Holding the capture orb on the phone opens the Assistant already listening.",

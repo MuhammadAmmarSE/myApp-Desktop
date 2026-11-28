@@ -734,6 +734,30 @@ export function describeChange(change: Change, opts: { currency?: string; today?
   return { verb: `Change ${label.toLowerCase()}`, title, detail: fields.join(" · ") };
 }
 
+// what a change does to a record, field by field, from what it was: "Amount Rs 1,500 → Rs 2,000"
+const MONEY_FIELDS = new Set(["amount", "price", "target", "opening", "rate"]);
+export function changeWords(kind: Kind, current: any, set: Record<string, unknown>, opts: { currency?: string; today?: string } = {}): string {
+  const cur = (current && current.currency) || opts.currency || "PKR";
+  const today = opts.today || isoDate();
+  const word = (k: string, v: unknown): string => {
+    if (v === null || v === undefined || v === "") return "nothing";
+    if (MONEY_FIELDS.has(k) && typeof v === "number") return money(v, cur);
+    if (typeof v === "string" && isValidDate(v)) return dayWord(v, today);
+    if (typeof v === "string" && isValidTime(v)) return time12(v);
+    if (k === "split" && Array.isArray(v)) return v.length ? `${v.length === 1 ? "1 pot" : `${v.length} pots`}, ${money(splitTotal(v as any), cur)}` : "none";
+    if (k === "rule") return v ? ruleWords(v as any, cur) : "none";
+    return valueWord(v);
+  };
+  return Object.entries(set)
+    .map(([k, v]) => {
+      const was = current ? current[k] : undefined;
+      const now = word(k, v);
+      const before = was === undefined ? "" : word(k, was);
+      return before && before !== now ? `${fieldWord(k)} ${before} → ${now}` : `${fieldWord(k)}: ${now}`;
+    })
+    .join(" · ");
+}
+
 const FIELD_WORD: Record<string, string> = {
   due: "Due",
   qty: "How much",
