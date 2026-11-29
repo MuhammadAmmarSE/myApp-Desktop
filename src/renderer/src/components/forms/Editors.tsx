@@ -1,7 +1,7 @@
 // The editor drawer: one place where any record is added or changed, from any page (and from
 // Search, the tray and the menu). It slides in from the right and leaves the page in view.
 import { useMemo, useState } from "react";
-import { Banknote, Bell, Bookmark, Briefcase, Cake, CalendarDays, Car, CheckSquare, Clock, Gamepad2, Gift, Globe, HandCoins, Languages, Package, PiggyBank, ArrowRightLeft, ReceiptText, Server, ShoppingCart, Sparkles, Timer, UserRound, Users, Wallet, Wrench, type LucideIcon } from "lucide-react";
+import { Banknote, Bell, Bookmark, Briefcase, Cake, CalendarDays, Car, CheckSquare, Clock, Gamepad2, Gift, Globe, HandCoins, Languages, Package, PiggyBank, ArrowRightLeft, ReceiptText, Server, ShoppingCart, Sparkles, Timer, Trash2, Undo2, UserRound, Users, Wallet, Wrench, type LucideIcon } from "lucide-react";
 import {
   groupNumber,
   addDays,
@@ -32,7 +32,7 @@ import {
   type Repeat,
   type ThingData,
 } from "@myapp/core";
-import { DatePicker, Drawer, Field, Input, NumberInput, Segmented, Select, Switch, Textarea, TimeField, toast, Chip, Button } from "@/components/ui";
+import { DatePicker, Drawer, Field, Input, NumberInput, Segmented, Select, Switch, Textarea, TimeField, toast, Chip, Button, IconButton } from "@/components/ui";
 import { useRecords, useList } from "@/store/records";
 import { useSettings } from "@/store/settings";
 import { useUI, type EditKind } from "@/store/ui";
@@ -41,7 +41,7 @@ import { removeThing, saveThing, warrantyEnd } from "@/lib/things";
 import { hhmm, money as fmtMoney, MONTHS_LONG } from "@/lib/format";
 import { navigate } from "@/lib/router";
 import { removeFund, reopenIfOwed } from "@/lib/funds";
-import { setPurchaseFund } from "@/lib/purchase";
+import { deleteFromPurchase, setPurchaseFund, unbuyOne } from "@/lib/purchase";
 import { ChipRow, Form, FormFooter, RemindChips, Row2, TagsInput } from "./kit";
 import { ClientForm, DomainForm, ProjectForm, ServerForm, WorkLogForm } from "./WorkEditors";
 import { InterestForm, MediaForm, PracticeForm, WishForm, WordForm } from "./InterestEditors";
@@ -377,6 +377,26 @@ function MoneyForm({ rec, preset, close }: FormProps<"money">) {
   // (the note names only the first few)
   const listItems = useList("item");
   const together = useMemo(() => (rec ? inListOrder(itemsOfMoney(rec.id, listItems)) : []), [rec, listItems]);
+  // shown while it's a purchase of several (the last one left of them has no price of its own)
+  const showTogether = together.length > 1 || (together.length === 1 && together[0].data.price == null);
+  // one of them out of the purchase: not bought (back on its list, as it was before) or deleted
+  // altogether. What was paid stays for the rest. The note follows when it was the list of names
+  // (and you haven't changed it here); Undo puts it back.
+  const takeOut = (i: Rec<"item">, how: "back" | "delete") => {
+    if (!rec) return;
+    const noteNow = () => ((useRecords.getState().byId[rec.id] as Rec<"money"> | undefined)?.data.note || "");
+    const before = noteNow();
+    const undo = how === "back" ? unbuyOne(i) : deleteFromPurchase(i);
+    setNote((n: string) => (n === before ? noteNow() : n));
+    const left = together.length - 1;
+    const paid = fmtMoney(Number(d.amount) || 0, d.currency || currency);
+    const stays = left ? `${paid} stays for ${left === 1 ? "the other one" : `the other ${left}`}` : `${paid} stays as it is`;
+    toast.undo(`${itemLabel(i)} ${how === "back" ? "is back on the list" : "deleted"} · ${stays}`, () => {
+      const was = noteNow();
+      undo();
+      setNote((n: string) => (n === was ? noteNow() : n));
+    });
+  };
   // pots: the pot spending comes out of, and how an income is split (by pot id); "touched" once you
   // pick yourself, until then a new expense shows the pot you used before and a new income your rules
   const pots = usePots();
@@ -465,12 +485,16 @@ function MoneyForm({ rec, preset, close }: FormProps<"money">) {
       <Field label={fund ? "What you bought" : "What for"}>
         <Input value={note} onChange={setNote} placeholder={fund ? "e.g. Rice and oil" : "Optional"} />
       </Field>
-      {together.length > 1 && (
-        <Field label={`Bought together · ${together.length}`} hint="One price for all of them. One that wasn't bought: untick it on its list.">
-          <ul className="flex flex-wrap gap-1.5" data-testid="bought-together">
+      {showTogether && (
+        <Field label={together.length > 1 ? `Bought together · ${together.length}` : "Bought together · the last one"} hint="One price for all of them. Not bought puts one back on its list; delete removes it. What you paid stays for the rest.">
+          <ul className="divide-y divide-line rounded-[12px] bg-surface2 px-3 hairline" data-testid="bought-together">
             {together.map((i) => (
-              <li key={i.id} className="rounded-full bg-surface2 px-2.5 py-1 text-[12.5px] text-text hairline">
-                {itemLabel(i)}
+              <li key={i.id} data-together-item={i.id} className="flex items-center gap-2 py-1.5">
+                <span className="min-w-0 flex-1 truncate text-[13px] text-text">{itemLabel(i)}</span>
+                <Button size="xs" variant="secondary" icon={Undo2} onClick={() => takeOut(i, "back")} aria-label={`${itemLabel(i)}: not bought, back on the list`}>
+                  Not bought
+                </Button>
+                <IconButton size="sm" variant="danger" icon={Trash2} label={`Delete ${itemLabel(i)}`} onClick={() => takeOut(i, "delete")} />
               </li>
             ))}
           </ul>

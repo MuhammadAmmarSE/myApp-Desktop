@@ -67,6 +67,28 @@ export function unbuyOne(item: Rec<"item">): () => void {
   };
 }
 
+// one item of a purchase deleted altogether: it goes, and the purchase stays as it was for the rest
+// (its note, when it was the list of their names, loses this one)
+export function deleteFromPurchase(item: Rec<"item">): () => void {
+  const s = useRecords.getState();
+  const m = live(item.data.money_id) as Rec<"money"> | undefined;
+  const all = itemsOfMoney(item.data.money_id, s.lists.item as Rec<"item">[]);
+  const rest = all.filter((i) => i.id !== item.id);
+  const was = (s.byId[item.id] as Rec<"item"> | undefined) || item;
+  s.remove(item.id);
+  let note: MoneyData | null = null;
+  const after = m ? noteWithout(m.data.note, all, rest) : null;
+  if (m && after) {
+    note = m.data;
+    s.update<"money">(m.id, { note: after });
+  }
+  return () => {
+    const st = useRecords.getState();
+    st.restore(Object.assign({}, was, { deleted: 0 as const }));
+    if (note && m) st.update<"money">(m.id, () => note as MoneyData);
+  };
+}
+
 // none of it was bought after all: every item on that purchase back on the list, and what it cost
 // out of Money (or off the hisaab)
 export function unbuyAll(item: Rec<"item">): () => void {

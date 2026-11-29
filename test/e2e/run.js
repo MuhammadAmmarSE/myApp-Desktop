@@ -544,8 +544,27 @@ async function scenario(name, fn, always = false) {
     await win.getByTestId("fund-spends").getByText("3 things from the list").click();
     const together = win.getByTestId("bought-together");
     await together.waitFor();
-    const names = (await together.locator("li").allInnerTexts()).sort().join("|");
+    const names = (await together.locator("li > span:first-child").allInnerTexts()).sort().join("|");
     if (names !== "Bananas|Grapes|Mangoes") throw new Error(`the purchase lists ${names}`);
+    // Grapes weren't bought: back on her list, the 900 stays for the other two
+    const herItems = async () => (await live("item")).filter((r) => r.data.fund_id === fund.id);
+    const purchase = async () => (await live("money")).find((r) => r.data.paid_from === fund.id && r.data.amount === 900);
+    await together.getByRole("button", { name: "Grapes: not bought, back on the list" }).click();
+    await until("grapes back on her list, the 900 kept for two", async () => {
+      const grapes = (await herItems()).find((r) => r.data.name === "Grapes");
+      const hit = await purchase();
+      return grapes && !grapes.data.done && !grapes.data.money_id && hit && named(hit.data.note) === "Bananas|Mangoes";
+    });
+    await together.locator("li", { hasText: "Grapes" }).waitFor({ state: "detached" });
+    // Bananas deleted, then back with Undo
+    await together.getByRole("button", { name: "Delete Bananas" }).click();
+    await until("bananas deleted, the 900 kept", async () => !(await herItems()).find((r) => r.data.name === "Bananas") && named((await purchase()).data.note) === "Mangoes");
+    await win.getByRole("button", { name: "Undo" }).last().click();
+    await until("bananas back on the purchase", async () => {
+      const bananas = (await herItems()).find((r) => r.data.name === "Bananas");
+      return bananas && bananas.data.done && bananas.data.money_id === (await purchase()).id && named((await purchase()).data.note) === "Bananas|Mangoes";
+    });
+    await together.locator("li", { hasText: "Bananas" }).waitFor();
     await win.keyboard.press("Escape");
     await together.waitFor({ state: "detached" });
     if ((await spent()) !== before + 800) throw new Error("her money counted as mine");

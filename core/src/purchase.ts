@@ -31,9 +31,12 @@ export function inListOrder<I extends { data: ItemData; created_at?: number }>(i
 }
 
 // the purchase's note once some of its items come off it: the names left, when the note was the
-// list of their names (in any order); null when it was something you wrote (it stays as it is)
-export function noteWithout(note: string | undefined, all: { id: string; data: ItemData }[], keep: { id: string; data: ItemData }[]): string | null {
+// list of their names (in any order, or the first few "and 3 more" it was given when bought); null
+// when it was something you wrote (it stays as it is)
+export function noteWithout(note: string | undefined, all: { id: string; data: ItemData; created_at?: number }[], keep: { id: string; data: ItemData }[]): string | null {
   if (!note || !keep.length) return null;
+  const listed = inListOrder(all);
+  if (itemsNote(listed) === note) return itemsNote(listed.filter((i) => keep.some((k) => k.id === i.id)));
   const at = (i: { data: ItemData }) => note.indexOf(itemLabel(i));
   if (all.some((i) => at(i) < 0)) return null;
   const ordered = all.slice().sort((a, b) => at(a) - at(b));

@@ -782,6 +782,13 @@ ok("five vegetables bought together for one price: one expense, every item on it
   assert.strictEqual(c.noteWithout(d.note, veg, veg.filter((i) => i.id !== "v4")), "Potatoes, Tomatoes (1 kg), Onions and Spinach");
   assert.strictEqual(c.noteWithout("Sabzi from the market", veg, veg.slice(1)), null);
   assert.strictEqual(c.noteWithout(d.note, veg, []), null);
+  // seven, named "the first five and 2 more": one off, then another, and the note follows
+  const fruit = ["Apples", "Bananas", "Grapes", "Mangoes", "Oranges", "Pears", "Plums"].map((n, k) => Object.assign(it(`f${k}`, n), { created_at: 20 + k }));
+  const seven = c.purchaseData(fruit, { amount: 900, currency: "PKR", date: T }).note;
+  assert.strictEqual(seven, "Apples, Bananas, Grapes, Mangoes, Oranges and 2 more");
+  assert.strictEqual(c.noteWithout(seven, fruit, fruit.filter((f) => f.data.name !== "Plums")), "Apples, Bananas, Grapes, Mangoes, Oranges and Pears");
+  assert.strictEqual(c.noteWithout(seven, fruit, fruit.filter((f) => f.data.name !== "Apples")), "Bananas, Grapes, Mangoes, Oranges, Pears and Plums");
+  assert.strictEqual(c.noteWithout("Fruit for the week", fruit, fruit.slice(1)), null, "a note you wrote stays");
   assert.strictEqual(c.purchaseData([other[0]], { amount: 1500, currency: "PKR", date: T }).category, "Shopping");
   assert.strictEqual(c.purchaseData(veg, { amount: 1000, currency: "PKR", date: T, fundId: "f1", potId: "p1" }).pot_id, undefined, "their money is in no pot");
   // saved: one expense, the five on it, no price of their own; the month counts 1,000 once
