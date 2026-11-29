@@ -11,7 +11,10 @@ import {
   EXPENSE_CATEGORIES,
   findPerson,
   INCOME_CATEGORIES,
+  inListOrder,
   isoDate,
+  itemLabel,
+  itemsOfMoney,
   PAPER_REMIND,
   RELATIONS,
   THING_CATEGORIES,
@@ -370,6 +373,10 @@ function MoneyForm({ rec, preset, close }: FormProps<"money">) {
   const fund = useRecords((s) => (fundId ? (s.byId[fundId] as Rec<"fund"> | undefined) : undefined));
   const cats: readonly string[] = type === "income" ? INCOME_CATEGORIES : EXPENSE_CATEGORIES;
   const cur = d.currency || currency;
+  // several things off your lists bought together for this one price: every one of them, by name
+  // (the note names only the first few)
+  const listItems = useList("item");
+  const together = useMemo(() => (rec ? inListOrder(itemsOfMoney(rec.id, listItems)) : []), [rec, listItems]);
   // pots: the pot spending comes out of, and how an income is split (by pot id); "touched" once you
   // pick yourself, until then a new expense shows the pot you used before and a new income your rules
   const pots = usePots();
@@ -458,6 +465,17 @@ function MoneyForm({ rec, preset, close }: FormProps<"money">) {
       <Field label={fund ? "What you bought" : "What for"}>
         <Input value={note} onChange={setNote} placeholder={fund ? "e.g. Rice and oil" : "Optional"} />
       </Field>
+      {together.length > 1 && (
+        <Field label={`Bought together · ${together.length}`} hint="One price for all of them. One that wasn't bought: untick it on its list.">
+          <ul className="flex flex-wrap gap-1.5" data-testid="bought-together">
+            {together.map((i) => (
+              <li key={i.id} className="rounded-full bg-surface2 px-2.5 py-1 text-[12.5px] text-text hairline">
+                {itemLabel(i)}
+              </li>
+            ))}
+          </ul>
+        </Field>
+      )}
       {potsHere && type === "expense" && (
         <Field label="Comes out of">
           <PotPicker

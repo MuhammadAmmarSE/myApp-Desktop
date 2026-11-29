@@ -540,6 +540,14 @@ async function scenario(name, fn, always = false) {
       return hit && (await live("item")).filter((r) => r.data.fund_id === fund.id).every((i) => i.data.done && i.data.money_id === hit.id);
     });
     await win.getByTestId("fund-spends").getByText("3 things from the list").waitFor();
+    // opened: every one of them by name
+    await win.getByTestId("fund-spends").getByText("3 things from the list").click();
+    const together = win.getByTestId("bought-together");
+    await together.waitFor();
+    const names = (await together.locator("li").allInnerTexts()).sort().join("|");
+    if (names !== "Bananas|Grapes|Mangoes") throw new Error(`the purchase lists ${names}`);
+    await win.keyboard.press("Escape");
+    await together.waitFor({ state: "detached" });
     if ((await spent()) !== before + 800) throw new Error("her money counted as mine");
   });
 
