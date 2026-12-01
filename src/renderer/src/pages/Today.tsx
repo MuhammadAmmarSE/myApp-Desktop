@@ -39,6 +39,7 @@ import { carHeadsUp } from "@/lib/car";
 import { warrantyHeadsUp } from "@/lib/things";
 import { workHeadsUp } from "@/lib/work";
 import { useFunds } from "@/lib/funds";
+import { FundLine } from "@/components/funds/FundLine";
 import { useOwed } from "@/lib/owed";
 import { isInbox } from "@/lib/inbox";
 import { useNow } from "@/lib/clock";
@@ -50,6 +51,9 @@ import { rise } from "@/theme/motion";
 type Heads = { key: string; icon: LucideIcon; text: string; tone: "danger" | "warn" | "accent" | "success"; to: string };
 const TONE: Record<Heads["tone"], string> = { danger: "var(--c-danger)", warn: "var(--c-warn)", accent: "var(--c-accent)", success: "var(--c-success)" };
 const UP_ICON: Record<string, LucideIcon> = { date: Cake, event: CalendarDays, reminder: BellRing };
+
+// open hisaabs listed on Today; the rest are a click away in Money
+const HELD_SHOWN = 4;
 
 export default function Today() {
   const nowMs = useNow(30000);
@@ -115,10 +119,6 @@ export default function Today() {
     const soon = coming.find((u) => u.kind === "date" && u.days <= 3);
     if (soon) out.push({ key: "date", icon: CalendarHeart, text: `${soon.title} ${soon.days === 0 ? "today" : soon.days === 1 ? "tomorrow" : `in ${soon.days} days`}`, tone: "accent", to: "/people" });
     // someone's money, everything bought: give back what's left, or settle what you spent over
-    for (const f of funds.open.filter((r) => !r.summary.toBuy.length && r.summary.left !== 0 && r.summary.spends.length).slice(0, 2)) {
-      const amount = money(Math.abs(f.summary.left), f.fund.data.currency || currency);
-      out.push({ key: `fund-${f.fund.id}`, icon: HandCoins, text: f.summary.left > 0 ? `${amount} of ${f.fund.data.from}'s money left with you` : `You spent ${amount} over ${f.fund.data.from}'s money`, tone: "accent", to: `/funds/${f.fund.id}` });
-    }
     // money you lent, past the day they said they'd pay it back
     for (const o of owed.open.filter((r) => r.overdue).slice(0, 2)) out.push({ key: `owed-${o.rec.id}`, icon: HandCoins, text: `${o.rec.data.who} hasn't paid back ${money(o.left, o.rec.data.currency || currency)} yet`, tone: "warn", to: `/owed/${o.rec.id}` });
     if (pace.change != null && pace.now > 0 && Math.abs(pace.change) >= 0.15) {
@@ -126,7 +126,7 @@ export default function Today() {
       out.push({ key: "pace", icon: pace.change > 0 ? TrendingUp : TrendingDown, text: `Spending ${pace.change > 0 ? "up" : "down"} ${pct}% on last month so far`, tone: pace.change > 0 ? "warn" : "success", to: "/money" });
     }
     return out;
-  }, [todos, cars, carLogs, things, domains, servers, words, notes, coming, pace, funds, owed, currency, today]);
+  }, [todos, cars, carLogs, things, domains, servers, words, notes, coming, pace, owed, currency, today]);
 
   const brief = briefLine({ next: next ? { title: next.item.title, when: countdown(next.inMs) } : null, open: progress.open, done: progress.done, heads: heads.length });
   const part = partOfDay(nowMs);
@@ -385,6 +385,29 @@ export default function Today() {
                         </button>
                       ))}
                     </div>
+                  </Card>
+                </motion.div>
+              )}
+
+              {/* money someone gave you to spend for them: each open hisaab, one click away, and a new one */}
+              {(funds.open.length > 0 || funds.settled.length > 0) && (
+                <motion.div {...rise(7)}>
+                  <Card data-testid="today-held">
+                    <CardTitle title="Held for others" icon={HandCoins} sub={funds.open.length ? `${funds.open.length} open` : undefined} action={<IconButton icon={Plus} label="New hisaab" size="sm" onClick={() => edit("fund")} />} />
+                    {funds.open.length ? (
+                      <div className="-mx-2 flex flex-col">
+                        {funds.open.slice(0, HELD_SHOWN).map((r) => (
+                          <FundLine key={r.fund.id} row={r} currency={currency} />
+                        ))}
+                        {funds.open.length > HELD_SHOWN && (
+                          <button type="button" onClick={() => navigate("/money")} className="rounded-[10px] px-2 py-2 text-left text-[12.5px] text-accent-text hover:bg-hover">
+                            {funds.open.length - HELD_SHOWN} more in Money →
+                          </button>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="text-[12.5px] text-text3">Nothing held for anyone right now. Someone gave you money to spend? Click + to start a hisaab.</div>
+                    )}
                   </Card>
                 </motion.div>
               )}

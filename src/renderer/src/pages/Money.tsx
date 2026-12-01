@@ -6,10 +6,11 @@ import { useEffect, useMemo, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import clsx from "clsx";
 import { ArrowDownLeft, ArrowUpRight, Banknote, CalendarRange, ChevronLeft, ChevronRight, Copy, Download, Filter, Gauge, HandCoins, Pencil, PiggyBank, Plus, Receipt, Repeat, Search, Trash2, TrendingDown, TrendingUp, Wallet, X } from "lucide-react";
-import { flowMoved, fundStanding, inHand, isoDate, monthJobs, owedFlow, monthTotals, owedLine, ownMoney, potStanding, POT_503020, POT_STARTERS, type Rec } from "@myapp/core";
+import { flowMoved, inHand, isoDate, monthJobs, owedFlow, monthTotals, owedLine, ownMoney, potStanding, POT_503020, POT_STARTERS, type Rec } from "@myapp/core";
 import { createPot, potVar, usePots } from "@/lib/pots";
 import { JobsBar, PotMark, PotMeter, POT_ICON } from "@/components/forms/PotEditors";
 import { moveOntoFund, useFunds } from "@/lib/funds";
+import { FundLine } from "@/components/funds/FundLine";
 import { useOwed } from "@/lib/owed";
 import { Button, Card, CardTitle, Empty, IconButton, Input, Segmented, Stat, Tag, toast, useContextMenu } from "@/components/ui";
 import { BarList, ColumnChart, Legend, LineChart } from "@/components/charts";
@@ -605,24 +606,8 @@ export default function Money() {
                   }
                 />
                 <div className="-mx-2 flex flex-col">
-                  {[...funds.open, ...(showSettled ? funds.settled : [])].map(({ fund: f, summary: s }) => (
-                    <button key={f.id} type="button" onClick={() => navigate(`/funds/${f.id}`)} className="flex items-center gap-3 rounded-[10px] px-2 py-2 text-left hover:bg-hover" data-fund={f.id}>
-                      <span
-                        className={clsx(
-                          "grid h-8 w-8 shrink-0 place-items-center rounded-[9px]",
-                          f.data.closed ? "bg-surface2 text-text3 hairline" : s.state === "over" ? "bg-[color-mix(in_srgb,var(--c-warn)_15%,transparent)] text-warn" : "bg-accent-soft text-accent-text",
-                        )}
-                      >
-                        <HandCoins size={15} />
-                      </span>
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-[13px]">
-                          {f.data.purpose || "Money"} · from {f.data.from}
-                        </span>
-                        <span className="block truncate text-[11.5px] text-text3">{[fundStanding(f, s, currency), s.toBuy.length ? `${s.toBuy.length} to buy` : ""].filter(Boolean).join(" · ")}</span>
-                      </span>
-                      {!f.data.closed && <span className={clsx("text-[13px] font-medium tnum", s.state === "over" && "text-danger")}>{(s.state === "over" ? "−" : "") + money(Math.abs(s.left), f.data.currency || currency)}</span>}
-                    </button>
+                  {[...funds.open, ...(showSettled ? funds.settled : [])].map((r) => (
+                    <FundLine key={r.fund.id} row={r} currency={currency} />
                   ))}
                 </div>
                 <Button size="sm" variant="ghost" icon={Plus} className="mt-1" onClick={() => edit("fund")}>

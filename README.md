@@ -11,7 +11,7 @@ and sent to the server when it can reach it.
 
 | Page | What it does |
 |---|---|
-| **Today** | Greeting and the time, the next thing coming up, today's to-dos with a progress ring, your day as a timeline, what's coming up in 30 days, heads-ups (late to-dos, car papers, warranties, domains and servers to renew, words to go over, spending) |
+| **Today** | Greeting and the time, the next thing coming up, today's to-dos with a progress ring, your day as a timeline, what's coming up in 30 days, heads-ups (late to-dos, car papers, warranties, domains and servers to renew, words to go over, spending), Held for others (each open hisaab, one click to open it, + to start one) |
 | **Capture** | Write (or say: the microphone) what someone told you in plain words, in any language. The AI sorts it into to-dos, list items, events, reminders, money, notes, saved text, dates and money someone gave you to spend; you check each card, edit or untick it, and only what you keep is saved. It changes or deletes what you already saved too: "the 1500 top-up for Claude I just added, make that 2000" shows a Change card (Amount Rs 1,500 → Rs 2,000), "delete the dentist on Friday" a Delete card, and Undo puts it back. Ctrl/⌘ Enter sorts it out and saves |
 | **Quick capture** | The same in a small window over any app: Ctrl/⌘ ⇧ Space from anywhere (you can change the shortcut), with a microphone too; it changes and deletes what you saved as well |
 | **Calendar** | Month, week, day and agenda. Events, reminders, dated to-dos, birthdays and anniversaries, car papers and services, warranties. Drag to another day or time, double-click to add |

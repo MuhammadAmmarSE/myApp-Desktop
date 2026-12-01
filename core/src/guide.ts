@@ -31,6 +31,7 @@ export const FEATURES: Feature[] = [
       "Quick add on the phone: a to-do, something to buy, money spent or a date, without leaving the page.",
       "Swipe a to-do right when it's done, left to move it to tomorrow; Done on what's next.",
       "Heads-ups: overdue to-dos, car papers and services, warranties ending, domains and server bills to renew, words to go over, dates in the next three days, spending running ahead of last month.",
+      "Held for others: every open hisaab (money someone gave you to spend for them) with what's left with you, one tap to open it, and New hisaab to start one.",
       "Pull down to sync now.",
     ],
     phone: ["/"],
@@ -142,7 +143,7 @@ export const FEATURES: Feature[] = [
     name: "Money given to you to spend (hisaab)",
     status: "built",
     what: "Money someone gives you to buy things for them (your mother gives you 5,000 for groceries): what they gave, what you bought with it, what's left with you or what they owe you, and the hisaab to send them. What you spend of it stays out of your own spending.",
-    where: "Phone: More → Money → Held for others, or say it in Capture. Computer: Money → Held for others.",
+    where: "Phone: Today → Held for others (each open one, and New hisaab), or More → Money → Held for others, or say it in Capture. Computer: Today or Money → Held for others.",
     how: [
       'Capture it in words ("Mother gave me 5000 for groceries: milk, eggs, flour"): the money and the items land together, the items on your list marked as theirs.',
       "Mark an item bought with its price, or add a purchase on the hisaab page: it comes off what they gave.",

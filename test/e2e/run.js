@@ -615,6 +615,30 @@ async function scenario(name, fn, always = false) {
     if ((await spent()) !== before + 800) throw new Error("her money counted as mine");
   });
 
+  await scenario("today: Held for others lists each open hisaab and opens it; New hisaab starts one from there", async () => {
+    const open = (await live("fund")).filter((r) => !r.data.closed);
+    if (!open.length) throw new Error("no open hisaab to list (run with the hisaab scenarios)");
+    await go("/");
+    const card = win.getByTestId("today-held");
+    await card.waitFor();
+    for (const f of open.slice(0, 4)) await card.locator(`[data-fund="${f.id}"]`).waitFor();
+    // what the card says isn't said again as a heads-up
+    if (await win.getByText(/money left with you$/).count()) throw new Error("a hisaab is listed and also a heads-up");
+    await card.locator(`[data-fund="${open[0].id}"]`).click();
+    await win.getByTestId("fund").waitFor();
+    await go("/");
+    await card.getByRole("button", { name: "New hisaab" }).click();
+    await dialog().getByLabel("How much they gave").fill("2000");
+    await dialog().getByLabel("Who gave it").fill("Uncle");
+    await dialog().getByRole("button", { name: "Medicine", exact: true }).click();
+    await saveDialog();
+    const uncle = await until("uncle's hisaab", async () => (await live("fund")).find((r) => r.data.from === "Uncle" && r.data.amount === 2000));
+    await win.getByTestId("fund").waitFor();
+    await go("/");
+    await card.locator(`[data-fund="${uncle.id}"]`).getByText("Rs 2,000 left with you").waitFor();
+    if (process.env.E2E_SHOTS) await win.screenshot({ path: path.join(OUT, "today-held.png") });
+  });
+
   await scenario("pots: an income given jobs, spending out of a pot, money moved and taken back, and pots from Capture", async () => {
     await go("/money");
     const pots = win.getByTestId("pots");
