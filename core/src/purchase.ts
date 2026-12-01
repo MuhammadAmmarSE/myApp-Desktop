@@ -8,8 +8,20 @@ import { addDays } from "./dates";
 type It = { id: string; data: ItemData; deleted?: 0 | 1; created_at?: number };
 type Mo = { id: string; data: MoneyData; deleted?: 0 | 1 };
 
+// a name that already says how much ("Mint (a little)", with "a little" as its quantity too)
+const saysQty = (name: string, qty?: string | null) => !!qty && !!qty.trim() && name.trim().toLowerCase().endsWith(`(${qty.trim().toLowerCase()})`);
+
+// a name with its quantity, never twice: "Tomatoes (1 kg)", or "Tomatoes · 1 kg" with sep " · "
+export function qtyLabel(name: string, qty?: string | null, sep?: string): string {
+  if (!qty || !qty.trim() || saysQty(name, qty)) return name;
+  return sep ? `${name}${sep}${qty.trim()}` : `${name} (${qty.trim()})`;
+}
+
+// the name without the quantity it repeats at the end ("Mint (a little)" -> "Mint")
+export const nameWithoutQty = (name: string, qty?: string | null) => (saysQty(name, qty) ? name.slice(0, name.lastIndexOf("(")).trim() || name : name);
+
 // an item's name as the purchase lists it: "Tomatoes (1 kg)"
-export const itemLabel = (i: { data: ItemData }) => (i.data.qty ? `${i.data.name} (${i.data.qty})` : i.data.name);
+export const itemLabel = (i: { data: ItemData }) => qtyLabel(i.data.name, i.data.qty);
 
 // what the purchase says it was: "Tomatoes, onions, potatoes and 2 more" for many, every name for few
 export function itemsNote(items: { data: ItemData }[], max = 6): string {
@@ -30,18 +42,46 @@ export function inListOrder<I extends { data: ItemData; created_at?: number }>(i
     .map((x) => x.i);
 }
 
-// the purchase's note once some of its items come off it: the names left, when the note was the
-// list of their names (in any order, or the first few "and 3 more" it was given when bought); null
-// when it was something you wrote (it stays as it is)
-export function noteWithout(note: string | undefined, all: { id: string; data: ItemData; created_at?: number }[], keep: { id: string; data: ItemData }[]): string | null {
-  if (!note || !keep.length) return null;
+// how a purchase's note names its items, when it's the list of their names: every name (in any
+// order), or the first few and "and 3 more". null when it's something you wrote.
+function noteShape<I extends { id: string; data: ItemData; created_at?: number }>(note: string | undefined, all: I[]): { ordered: I[]; max: number } | null {
+  if (!note || !all.length) return null;
   const listed = inListOrder(all);
-  if (itemsNote(listed) === note) return itemsNote(listed.filter((i) => keep.some((k) => k.id === i.id)));
+  if (itemsNote(listed) === note) return { ordered: listed, max: 6 };
   const at = (i: { data: ItemData }) => note.indexOf(itemLabel(i));
-  if (all.some((i) => at(i) < 0)) return null;
-  const ordered = all.slice().sort((a, b) => at(a) - at(b));
-  if (itemsNote(ordered) !== note) return null;
-  return itemsNote(ordered.filter((i) => keep.some((k) => k.id === i.id)));
+  if (all.every((i) => at(i) >= 0)) {
+    const ordered = all.slice().sort((a, b) => at(a) - at(b));
+    if (itemsNote(ordered) === note) return { ordered, max: 6 };
+  }
+  const more = /^(.+) and (\d+) more$/.exec(note);
+  if (more) {
+    const rest = all.slice();
+    const named: I[] = [];
+    for (const name of more[1].split(", ")) {
+      const k = rest.findIndex((i) => itemLabel(i) === name);
+      if (k < 0) return null;
+      named.push(rest.splice(k, 1)[0]);
+    }
+    if (named.length && rest.length === Number(more[2])) return { ordered: named.concat(inListOrder(rest)), max: named.length + 1 };
+  }
+  return null;
+}
+
+// the purchase's note once some of its items come off it: the names left, when the note was the
+// list of their names (in any order, or the first few "and 3 more"); null when it was something you
+// wrote (it stays as it is)
+export function noteWithout(note: string | undefined, all: { id: string; data: ItemData; created_at?: number }[], keep: { id: string; data: ItemData }[]): string | null {
+  if (!keep.length) return null;
+  const shape = noteShape(note, all);
+  return shape ? itemsNote(shape.ordered.filter((i) => keep.some((k) => k.id === i.id)), shape.max) : null;
+}
+
+// the purchase's note once more of the list joins it (bought with the rest): their names too, the
+// same way it named the others ("Tomatoes, onions and mint", "Potatoes and 8 more"); null when it
+// was something you wrote
+export function noteWith(note: string | undefined, all: { id: string; data: ItemData; created_at?: number }[], add: { id: string; data: ItemData; created_at?: number }[]): string | null {
+  const shape = noteShape(note, all);
+  return shape ? itemsNote(shape.ordered.concat(add.filter((a) => !all.some((i) => i.id === a.id))), shape.max) : null;
 }
 
 // the category a purchase of these goes under: Groceries if any came off the grocery list
@@ -112,6 +152,19 @@ export function sharedFund(items: { data: ItemData }[]): string | null {
 // an item's data once bought as part of a purchase (no price of its own: the purchase has it)
 export function boughtData(item: { data: ItemData }, moneyId: string, fundId: string | null, at: number): ItemData {
   return Object.assign({}, item.data, { done: true, done_at: item.data.done && item.data.done_at ? item.data.done_at : at, money_id: moneyId, price: null, fund_id: fundId });
+}
+
+// What something on the list could have been bought in (the mint you picked up with the
+// vegetables), newest first: for a hisaab's thing, whatever was bought with that hisaab's money; for
+// your own, your spending of the last two weeks that already has things from the list on it. Never
+// the purchase it's on already.
+export function purchasesFor<M extends Mo & { created_at?: number }>(item: It, money: M[], items: It[], opts: { today: string }): M[] {
+  const fundId = item.data.fund_id || null;
+  const since = addDays(opts.today, -14);
+  const live = money.filter((m) => !m.deleted && m.data.type === "expense" && m.id !== item.data.money_id);
+  return (fundId ? live.filter((m) => m.data.paid_from === fundId) : live.filter((m) => !m.data.paid_from && m.data.date >= since && itemsOfMoney(m.id, items).length > 0)).sort(
+    (a, b) => (a.data.date < b.data.date ? 1 : a.data.date > b.data.date ? -1 : (b.created_at || 0) - (a.created_at || 0)),
+  );
 }
 
 // "about Rs 200 each" (only ever shown as a guide; nothing stores it)

@@ -1,7 +1,7 @@
 // The editor drawer: one place where any record is added or changed, from any page (and from
 // Search, the tray and the menu). It slides in from the right and leaves the page in view.
 import { useMemo, useState } from "react";
-import { Banknote, Bell, Bookmark, Briefcase, Cake, CalendarDays, Car, CheckSquare, Clock, Gamepad2, Gift, Globe, HandCoins, Languages, Package, PiggyBank, ArrowRightLeft, ReceiptText, Server, ShoppingCart, Sparkles, Timer, Trash2, Undo2, UserRound, Users, Wallet, Wrench, type LucideIcon } from "lucide-react";
+import { Banknote, Bell, Bookmark, Briefcase, Cake, CalendarDays, Car, CheckSquare, Clock, Gamepad2, Gift, Globe, HandCoins, Languages, Package, PiggyBank, ArrowRightLeft, ListPlus, Plus, ReceiptText, Server, ShoppingCart, Sparkles, Timer, Trash2, Undo2, UserRound, Users, Wallet, Wrench, type LucideIcon } from "lucide-react";
 import {
   groupNumber,
   addDays,
@@ -13,9 +13,13 @@ import {
   INCOME_CATEGORIES,
   inListOrder,
   isoDate,
+  buyableItems,
   itemLabel,
   itemsOfMoney,
+  nameWithoutQty,
   PAPER_REMIND,
+  purchasesFor,
+  qtyLabel,
   RELATIONS,
   THING_CATEGORIES,
   toEpoch,
@@ -41,11 +45,12 @@ import { removeThing, saveThing, warrantyEnd } from "@/lib/things";
 import { hhmm, money as fmtMoney, MONTHS_LONG } from "@/lib/format";
 import { navigate } from "@/lib/router";
 import { removeFund, reopenIfOwed } from "@/lib/funds";
-import { deleteFromPurchase, setPurchaseFund, unbuyOne } from "@/lib/purchase";
+import { addToPurchase, deleteFromPurchase, setPurchaseFund, unbuyOne } from "@/lib/purchase";
 import { ChipRow, Form, FormFooter, RemindChips, Row2, TagsInput } from "./kit";
 import { ClientForm, DomainForm, ProjectForm, ServerForm, WorkLogForm } from "./WorkEditors";
 import { InterestForm, MediaForm, PracticeForm, WishForm, WordForm } from "./InterestEditors";
 import { PurchaseForm } from "./Purchase";
+import { JoinPurchaseForm } from "./JoinPurchase";
 import { OwedForm, OwedStepForm } from "./OwedEditors";
 import { PotForm, PotMoveForm, PotPicker, SplitEditor, splitAsNumbers, splitFromNumbers, splitOverNumbers } from "./PotEditors";
 import { autoSplit, suggestedPot, usePots } from "@/lib/pots";
@@ -78,6 +83,7 @@ const META: Record<EditKind, { icon: LucideIcon; add: string; edit: string; tone
   pot: { icon: PiggyBank, add: "A new pot", edit: "Edit the pot" },
   pot_move: { icon: ArrowRightLeft, add: "Move money", edit: "Move money" },
   purchase: { icon: ReceiptText, add: "Bought together", edit: "Bought together" },
+  join: { icon: ListPlus, add: "Add to a purchase", edit: "Add to a purchase" },
   owed: { icon: Banknote, add: "Your money with someone", edit: "Edit" },
   owed_step: { icon: Banknote, add: "A step", edit: "A step" },
 };
@@ -208,6 +214,8 @@ function ItemForm({ rec, preset, close }: FormProps<"item">) {
   const purchase = rec?.data.money_id ? allMoney.find((m) => m.id === rec.data.money_id) : undefined;
   const together = purchase ? allItems.filter((i) => i.data.money_id === purchase.id).length : 0;
   const linked = !!purchase;
+  // what it could have been bought in, when it hasn't a purchase of its own
+  const joinable = rec && !purchase ? purchasesFor(rec, allMoney, allItems, { today: isoDate() }).length : 0;
   const ok = !!name.trim();
   const save = () => {
     if (!ok) return;
@@ -220,7 +228,7 @@ function ItemForm({ rec, preset, close }: FormProps<"item">) {
         amount: price,
         currency: fund?.data.currency || currency,
         category: list === "grocery" ? "Groceries" : "Shopping",
-        note: qty.trim() ? `${name.trim()} (${qty.trim()})` : name.trim(),
+        note: qtyLabel(name.trim(), qty.trim()),
         date: isoDate(),
         account: "cash",
         ...(fund ? { paid_from: fund.id } : {}),
@@ -229,7 +237,7 @@ function ItemForm({ rec, preset, close }: FormProps<"item">) {
     else if (money_id && (rec?.data.fund_id || "") !== fundId) setPurchaseFund(money_id, fundId || null);
     const done = !!price || buying;
     const data: Partial<ItemData> = {
-      name: name.trim(),
+      name: nameWithoutQty(name.trim(), qty.trim()),
       qty: qty.trim() || undefined,
       list,
       mode: where === "online" ? "online" : "store",
@@ -269,8 +277,13 @@ function ItemForm({ rec, preset, close }: FormProps<"item">) {
           onDelete={
             rec
               ? () => {
-                  useRecords.getState().remove(rec.id);
-                  undoToast("Removed from the list", rec);
+                  if (purchase && together > 1) {
+                    // one of several bought together: the rest keep what was paid, and the note loses its name
+                    toast.undo(`${itemLabel(rec)} deleted · ${fmtMoney(purchase.data.amount, purchase.data.currency)} stays for the rest`, deleteFromPurchase(rec));
+                  } else {
+                    useRecords.getState().remove(rec.id);
+                    undoToast(`${itemLabel(rec)} deleted`, rec);
+                  }
                   close();
                 }
               : undefined
@@ -282,9 +295,16 @@ function ItemForm({ rec, preset, close }: FormProps<"item">) {
         <Field label={`What did ${name || "it"} cost?`} hint={fund ? `It comes off ${fund.data.from}'s hisaab, not your spending. Leave it empty to add the price later.` : "Leave it empty to add the price later."}>
           <NumberInput size="lg" value={paid} onChange={setPaid} placeholder="0" autoFocus disabled={linked} aria-label="Price paid" />
           {!linked && rec && (
-            <button type="button" className="mt-2 text-[12.5px] text-accent-text hover:underline" onClick={() => useUI.getState().edit("purchase", null, { picked: [rec.id] })}>
-              Bought it with other things? One price for all
-            </button>
+            <div className="mt-2 flex flex-col items-start gap-1">
+              {joinable > 0 && (
+                <button type="button" className="text-[12.5px] text-accent-text hover:underline" onClick={() => useUI.getState().edit("join", rec)} data-testid="join-open">
+                  Bought with something already noted? Add it to that
+                </button>
+              )}
+              <button type="button" className="text-[12.5px] text-accent-text hover:underline" onClick={() => useUI.getState().edit("purchase", null, { picked: [rec.id] })}>
+                Bought it with other things? One price for all
+              </button>
+            </div>
           )}
         </Field>
       )}
@@ -379,6 +399,28 @@ function MoneyForm({ rec, preset, close }: FormProps<"money">) {
   const together = useMemo(() => (rec ? inListOrder(itemsOfMoney(rec.id, listItems)) : []), [rec, listItems]);
   // shown while it's a purchase of several (the last one left of them has no price of its own)
   const showTogether = together.length > 1 || (together.length === 1 && together[0].data.price == null);
+  // what else on the list could have been bought in it: still to buy, or bought without a price, on
+  // the same money (that hisaab's, or your own)
+  const listMoney = useList("money");
+  const addable = useMemo(
+    () => (rec && d.type === "expense" && (d.paid_from || together.length) ? buyableItems(listItems, listMoney, { today: isoDate(), fundId: d.paid_from || null }).filter((i) => i.data.money_id !== rec.id) : []),
+    [rec, d.type, d.paid_from, listItems, listMoney, together.length],
+  );
+  const [adding, setAdding] = useState(false);
+  // something on the list was bought in it too: it joins, and what was paid stays as it is
+  const addIn = (i: Rec<"item">) => {
+    if (!rec) return;
+    const noteNow = () => ((useRecords.getState().byId[rec.id] as Rec<"money"> | undefined)?.data.note || "");
+    const before = noteNow();
+    const undo = addToPurchase(i, rec.id);
+    if (!undo) return;
+    setNote((n: string) => (n === before ? noteNow() : n));
+    toast.undo(`${itemLabel(i)} added · ${fmtMoney(Number(d.amount) || 0, d.currency || currency)} stays as it is`, () => {
+      const was = noteNow();
+      undo();
+      setNote((n: string) => (n === was ? noteNow() : n));
+    });
+  };
   // one of them out of the purchase: not bought (back on its list, as it was before) or deleted
   // altogether. What was paid stays for the rest. The note follows when it was the list of names
   // (and you haven't changed it here); Undo puts it back.
@@ -500,6 +542,28 @@ function MoneyForm({ rec, preset, close }: FormProps<"money">) {
           </ul>
         </Field>
       )}
+      {addable.length > 0 &&
+        (adding ? (
+          <Field label="Bought in it too" hint="Click what else was bought for this price. It joins as bought; what you paid stays as it is.">
+            <ul className="divide-y divide-line rounded-[12px] bg-surface2 px-3 hairline" data-testid="join-items">
+              {addable.map((i) => (
+                <li key={i.id} className="flex items-center gap-2 py-1.5">
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-[13px] text-text">{itemLabel(i)}</span>
+                    <span className="block truncate text-[11.5px] text-text3">{i.data.done ? "Bought, price not noted yet" : i.data.today && i.data.mode === "store" ? "On today's list" : i.data.mode === "online" ? "To order online" : "For a later shop"}</span>
+                  </span>
+                  <Button size="xs" variant="secondary" icon={Plus} onClick={() => addIn(i)} aria-label={`Add ${itemLabel(i)} to this purchase`}>
+                    Add
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          </Field>
+        ) : (
+          <button type="button" className="self-start text-[12.5px] text-accent-text hover:underline" onClick={() => setAdding(true)} data-testid="join-items-open">
+            Something else from the list was bought in it? ({addable.length})
+          </button>
+        ))}
       {potsHere && type === "expense" && (
         <Field label="Comes out of">
           <PotPicker
@@ -1388,6 +1452,7 @@ const FORMS: Record<EditKind, (p: FormProps<any>) => React.ReactElement> = {
   pot: ({ rec, close }) => <PotForm rec={rec} close={close} />,
   pot_move: ({ preset, close }) => <PotMoveForm preset={preset} close={close} />,
   purchase: ({ preset, close }) => <PurchaseForm preset={preset} close={close} />,
+  join: ({ rec, close }) => <JoinPurchaseForm rec={rec} close={close} />,
   owed: ({ rec, preset, close }) => <OwedForm rec={rec} preset={preset} close={close} />,
   owed_step: ({ preset, close }) => <OwedStepForm preset={preset} close={close} />,
 };

@@ -4,7 +4,7 @@
 // change or delete something you already have ("the 1500 top-up I just added, make it 2000"): the
 // records the words may be about go with the words, and only one of those can be changed.
 import { ArrowRightLeft, Banknote, BellRing, Bookmark, CalendarDays, Cake, CheckSquare, HandCoins, NotebookPen, PencilLine, PiggyBank, ShoppingCart, Trash2, Wallet, type LucideIcon } from "lucide-react";
-import { captureGetter, changeWords, cleanActions, dayWord, describeRecord, isoDate, isoTime, KIND_SPECS, money, monthDay, POT_TYPE_META, ruleWords, time12, WEEKDAYS_LONG, type Action, type ActionType, type CaptureRecord, type Found, type PersonRef, type PotSplit, type PotType } from "@myapp/core";
+import { captureGetter, changeWords, cleanActions, dayWord, describeRecord, isoDate, isoTime, KIND_SPECS, money, monthDay, POT_TYPE_META, qtyLabel, ruleWords, time12, WEEKDAYS_LONG, type Action, type ActionType, type CaptureRecord, type Found, type PersonRef, type PotSplit, type PotType } from "@myapp/core";
 import { api } from "./api";
 
 export const ACTION_ICON: Record<ActionType, LucideIcon> = { todo: CheckSquare, item: ShoppingCart, event: CalendarDays, reminder: BellRing, money: Wallet, note: NotebookPen, clip: Bookmark, date: Cake, fund: HandCoins, pot: PiggyBank, pot_move: ArrowRightLeft, owed: Banknote, owed_move: Banknote, change: PencilLine, remove: Trash2 };
@@ -66,7 +66,7 @@ export function describe(
     case "todo":
       return { title: a.title, edit: "title", detail: [a.due ? dayWord(a.due) : "No date", a.time ? time12(a.time) : "", a.priority === "high" ? "High priority" : ""].filter(Boolean).join(" · ") };
     case "item":
-      return { title: a.qty ? `${a.name} (${a.qty})` : a.name, edit: "name", detail: `${a.list === "grocery" ? "Grocery" : "Shopping"} · ${a.mode === "online" ? "order online" : a.today ? "buy today" : "buy later"}${theirs(a.from_fund)}` };
+      return { title: qtyLabel(a.name, a.qty), edit: "name", detail: `${a.list === "grocery" ? "Grocery" : "Shopping"} · ${a.mode === "online" ? "order online" : a.today ? "buy today" : "buy later"}${theirs(a.from_fund)}` };
     case "event":
       return { title: a.title, edit: "title", detail: [dayWord(a.date), a.time ? time12(a.time) : "", a.place || ""].filter(Boolean).join(" · ") };
     case "reminder":

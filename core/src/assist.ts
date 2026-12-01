@@ -9,7 +9,7 @@ import { dayWord, money, monthDay, time12 } from "./format";
 import { CAR_PAPERS, EXPENSE_CATEGORIES, INCOME_CATEGORIES, isKind, Kind, MAX_RECORD_BYTES, MEDIA_STATUSES, MEDIA_TYPES, PROJECT_STATUSES, RELATIONS, THING_CATEGORIES, type ItemData, type MoneyData, type OwedData } from "./kinds";
 import { owedSummary } from "./owed";
 import { POT_TYPE_META, POT_TYPES, cleanSplit, potMoveFor, ruleWords, splitTotal } from "./pots";
-import { itemsNote, sharedFund } from "./purchase";
+import { itemsNote, qtyLabel, sharedFund } from "./purchase";
 import type { SearchDoc } from "./search";
 import { minutesInWords } from "./work";
 
@@ -599,7 +599,7 @@ export function describeRecord(kind: Kind, d: any, opts: { currency?: string; to
         detail: join([d.done ? "Done" : d.due ? day(d.due) : "No date", t(d.time), d.priority === "high" ? "High priority" : "", d.repeat ? `Every ${d.repeat === "daily" ? "day" : d.repeat === "weekly" ? "week" : "month"}` : ""]),
       };
     case "item":
-      return { title: d.qty ? `${d.name} (${d.qty})` : d.name || "Item", detail: join([d.list === "shopping" ? "Shopping" : "Grocery", d.done ? "Bought" : d.mode === "online" ? "Order online" : d.today ? "Buy today" : "Buy later"]) };
+      return { title: d.name ? qtyLabel(d.name, d.qty) : "Item", detail: join([d.list === "shopping" ? "Shopping" : "Grocery", d.done ? "Bought" : d.mode === "online" ? "Order online" : d.today ? "Buy today" : "Buy later"]) };
     case "note":
       return {
         title:

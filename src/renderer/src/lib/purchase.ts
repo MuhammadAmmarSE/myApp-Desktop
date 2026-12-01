@@ -2,7 +2,7 @@
 // on the hisaab whose money paid, with every item it covers pointing at it and no price of its
 // own. The sums and the shape of it are core's (purchase.ts); these are the computer's changes, through
 // the record store, each with what undoes it exactly.
-import { boughtData, isoDate, itemsOfMoney, noteWithout, onFund, purchaseData, type MoneyData, type Rec } from "@myapp/core";
+import { boughtData, isoDate, itemsOfMoney, noteWith, noteWithout, onFund, purchaseData, type ItemData, type MoneyData, type Rec } from "@myapp/core";
 import { useRecords } from "@/store/records";
 import { useSettings } from "@/store/settings";
 import { reopenIfOwed } from "@/lib/funds";
@@ -86,6 +86,41 @@ export function deleteFromPurchase(item: Rec<"item">): () => void {
     const st = useRecords.getState();
     st.restore(Object.assign({}, was, { deleted: 0 as const }));
     if (note && m) st.update<"money">(m.id, () => note as MoneyData);
+  };
+}
+
+// something on the list was bought with a purchase already noted (the mint with the vegetables): it
+// joins that purchase, bought, with no price of its own, on the same money (theirs or yours). What
+// was paid stays as it is; the note names it too when it was the list of their names. null when
+// either is gone, or it has a purchase of its own still in Money.
+export function addToPurchase(item: Rec<"item">, moneyId: string): (() => void) | null {
+  const s = useRecords.getState();
+  const it = live(item.id) as Rec<"item"> | undefined;
+  const m = live(moneyId) as Rec<"money"> | undefined;
+  if (!it || !m || it.data.money_id === m.id || live(it.data.money_id)) return null;
+  const all = itemsOfMoney(m.id, s.lists.item as Rec<"item">[]);
+  const fundId = m.data.paid_from || null;
+  const before: { id: string; data: ItemData }[] = [{ id: it.id, data: it.data }];
+  // one bought on its own until now: its price was the purchase's, and now it's one of several
+  const priced = all.length === 1 && all[0].data.price != null ? all[0] : null;
+  if (priced) {
+    before.push({ id: priced.id, data: priced.data });
+    s.update<"item">(priced.id, { price: null });
+  }
+  s.update<"item">(it.id, () => boughtData(it, m.id, fundId, Date.now()));
+  let note: MoneyData | null = null;
+  const after = noteWith(m.data.note, all, [it]);
+  if (after && after !== m.data.note) {
+    note = m.data;
+    s.update<"money">(m.id, { note: after });
+  }
+  const funds = Array.from(new Set([fundId, it.data.fund_id || null].filter((x): x is string => !!x)));
+  funds.forEach(reopenIfOwed);
+  return () => {
+    const st = useRecords.getState();
+    for (const b of before) st.update<"item">(b.id, () => b.data);
+    if (note) st.update<"money">(m.id, () => note as MoneyData);
+    funds.forEach(reopenIfOwed);
   };
 }
 

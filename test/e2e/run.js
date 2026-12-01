@@ -449,7 +449,7 @@ async function scenario(name, fn, always = false) {
     await win.getByTestId("fund-standing").getByText("Rs 4,070", { exact: true }).waitFor();
   });
 
-  await scenario("one price for several: five vegetables for 1,000 picked with Ctrl-click, one taken back, none, bought again by bank; and on a hisaab", async () => {
+  await scenario("one price for several: five vegetables for 1,000 picked with Ctrl-click, one taken back, none, bought again by bank; and on a hisaab, where one more joins the purchase and one is deleted", async () => {
     const month = new Date().toISOString().slice(0, 7);
     const spent = async () => (await live("money")).filter((r) => r.data.type === "expense" && !r.data.paid_from && String(r.data.date).startsWith(month)).reduce((n, r) => n + Number(r.data.amount), 0);
     const VEG = ["Tomatoes", "Onions", "Potatoes", "Peas", "Spinach"];
@@ -567,6 +567,51 @@ async function scenario(name, fn, always = false) {
     await together.locator("li", { hasText: "Bananas" }).waitFor();
     await win.keyboard.press("Escape");
     await together.waitFor({ state: "detached" });
+    // Grapes was bought with them after all: from its right-click menu it joins that purchase
+    await win.getByLabel("Something to buy").fill("Lemons, Mint");
+    await win.getByLabel("Something to buy").press("Enter");
+    const mine = await until("lemons and mint on her list", async () => {
+      const list = await herItems();
+      return list.find((r) => r.data.name === "Lemons") && list.find((r) => r.data.name === "Mint") && list;
+    });
+    const grapes = mine.find((r) => r.data.name === "Grapes");
+    const lemons = mine.find((r) => r.data.name === "Lemons");
+    const mint = mine.find((r) => r.data.name === "Mint");
+    const joinedIn = async (id) => {
+      const it = (await herItems()).find((r) => r.id === id);
+      const hit = await purchase();
+      return it && hit && it.data.done && it.data.money_id === hit.id && it.data.price == null && hit.data.amount === 900;
+    };
+    await win.locator(`[data-tobuy="${grapes.id}"]`).click({ button: "right" });
+    await win.getByRole("menuitem", { name: "Add to a purchase" }).click();
+    await win.getByTestId("join-purchases").getByRole("button", { name: /^Add to .+, Rs 900/ }).click();
+    await until("grapes on the purchase, its note naming it", async () => (await joinedIn(grapes.id)) && named((await purchase()).data.note) === "Bananas|Grapes|Mangoes");
+    await win.getByTestId("fund-spends").getByText("3 things from the list").waitFor();
+    // Undo, then again from its Bought sheet
+    await win.getByRole("button", { name: "Undo" }).last().click();
+    await until("grapes back on her list", async () => {
+      const it = (await herItems()).find((r) => r.id === grapes.id);
+      return it && !it.data.done && !it.data.money_id && named((await purchase()).data.note) === "Bananas|Mangoes";
+    });
+    await win.locator(`[data-tobuy="${grapes.id}"]`).getByRole("button", { name: "Bought", exact: true }).click();
+    await win.getByTestId("join-open").click();
+    await win.getByTestId("join-purchases").getByRole("button", { name: /^Add to .+, Rs 900/ }).click();
+    await until("grapes on the purchase again", async () => joinedIn(grapes.id));
+    // Lemons aren't wanted: deleted from its row
+    await win.locator(`[data-tobuy="${lemons.id}"]`).hover();
+    await win.locator(`[data-tobuy="${lemons.id}"]`).getByRole("button", { name: "Delete Lemons" }).click();
+    await until("lemons deleted", async () => !(await herItems()).find((r) => r.id === lemons.id));
+    await win.locator(`[data-tobuy="${lemons.id}"]`).waitFor({ state: "detached" });
+    // Mint was bought in it too: added from the purchase itself
+    await win.getByTestId("fund-spends").getByText("3 things from the list").click();
+    await win.getByTestId("join-items-open").click();
+    await win.getByTestId("join-items").getByRole("button", { name: "Add Mint to this purchase" }).click();
+    await until("mint on the purchase", async () => (await joinedIn(mint.id)) && named((await purchase()).data.note) === "Bananas|Grapes|Mangoes|Mint");
+    await win.getByTestId("bought-together").locator("li", { hasText: "Mint" }).waitFor();
+    if (process.env.E2E_SHOTS) await win.screenshot({ path: path.join(OUT, "purchase-join.png") });
+    await win.keyboard.press("Escape");
+    await win.getByTestId("fund-spends").getByText("4 things from the list").waitFor();
+    await win.getByTestId("fund-standing").getByText("Rs 2,100", { exact: true }).waitFor();
     if ((await spent()) !== before + 800) throw new Error("her money counted as mine");
   });
 

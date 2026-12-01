@@ -806,6 +806,48 @@ ok("five vegetables bought together for one price: one expense, every item on it
   assert.strictEqual(c.sharedFund([it("a", "A", { fund_id: "f1" }), it("b", "B", { fund_id: "f1" })]), "f1");
   assert.strictEqual(c.sharedFund([it("a", "A", { fund_id: "f1" }), it("b", "B")]), null);
 });
+ok("something bought with a purchase already noted joins it: its name in the note, the same way, never its quantity twice", () => {
+  const T = "2026-11-30";
+  const it = (id, name, data, k) => ({ id, created_at: k || 1, updated_at: 1, deleted: 0, data: Object.assign({ name, list: "grocery", mode: "store", today: true, done: false }, data) });
+  // a name that already says how much isn't told it twice
+  assert.strictEqual(c.itemLabel(it("p", "Mint (a little)", { qty: "a little" })), "Mint (a little)");
+  assert.strictEqual(c.itemLabel(it("p", "Mint", { qty: "a little" })), "Mint (a little)");
+  assert.strictEqual(c.qtyLabel("Mint (A Little)", "a little", " · "), "Mint (A Little)");
+  assert.strictEqual(c.qtyLabel("Eggs", "12", " · "), "Eggs · 12");
+  assert.strictEqual(c.nameWithoutQty("Mint (a little)", "a little"), "Mint");
+  assert.strictEqual(c.nameWithoutQty("Mint (fresh)", "a little"), "Mint (fresh)");
+  const cleaned = c.cleanActions([{ type: "item", name: "Mint (a little)", qty: "a little" }]);
+  assert.deepStrictEqual([cleaned[0].name, cleaned[0].qty], ["Mint", "a little"], "capture keeps the quantity once");
+  // the note follows: every name, the first few "and N more", or one name
+  const veg = [it("v1", "Potatoes", { qty: "5 kg" }, 1), it("v2", "Onions", {}, 2), it("v3", "Tomatoes", {}, 3)];
+  const mint = it("m1", "Mint", {}, 9);
+  assert.strictEqual(c.noteWith("Potatoes (5 kg), Onions and Tomatoes", veg, [mint]), "Potatoes (5 kg), Onions, Tomatoes and Mint");
+  assert.strictEqual(c.noteWith("Tomatoes, Potatoes (5 kg) and Onions", veg, [mint]), "Tomatoes, Potatoes (5 kg), Onions and Mint", "in the order it named them");
+  const eight = ["Potatoes", "Onions", "Tomatoes", "Peas", "Spinach", "Carrots", "Okra", "Garlic"].map((n, k) => it(`e${k}`, n, k ? {} : { qty: "5 kg" }, 10 + k));
+  assert.strictEqual(c.noteWith("Potatoes (5 kg) and 7 more", eight, [mint]), "Potatoes (5 kg) and 8 more");
+  assert.strictEqual(c.noteWithout("Potatoes (5 kg) and 7 more", eight, eight.slice(0, 7)), "Potatoes (5 kg) and 6 more");
+  assert.strictEqual(c.noteWithout("Potatoes (5 kg) and 7 more", eight, eight.slice(1)), "Onions and 6 more", "the one it named is gone: the next takes its place");
+  assert.strictEqual(c.noteWithout("Potatoes (5 kg) and 7 more", eight.slice(0, 2), eight.slice(0, 1)), null, "the count doesn't add up: left as it is");
+  assert.strictEqual(c.noteWith("Yogurt (2 kg)", [it("y", "Yogurt", { qty: "2 kg" })], [mint]), "Yogurt (2 kg) and Mint");
+  assert.strictEqual(c.noteWith("Sabzi from the market", veg, [mint]), null, "a note you wrote stays");
+  assert.strictEqual(c.noteWith(undefined, veg, [mint]), null);
+  assert.strictEqual(c.noteWith("Potatoes (5 kg), Onions and Tomatoes", veg, [veg[0]]), "Potatoes (5 kg), Onions and Tomatoes", "already on it");
+  // what it could have been bought in: that hisaab's purchases, newest first, never the one it's on
+  const money = [
+    { id: "a", created_at: 1, data: { type: "expense", amount: 1200, currency: "PKR", category: "Groceries", date: "2026-11-28", paid_from: "f1" } },
+    { id: "b", created_at: 2, data: { type: "expense", amount: 2000, currency: "PKR", category: "Groceries", date: "2026-11-29", paid_from: "f1" } },
+    { id: "c", created_at: 3, data: { type: "expense", amount: 300, currency: "PKR", category: "Groceries", date: "2026-11-29", paid_from: "f2" } },
+    { id: "d", created_at: 4, data: { type: "income", amount: 300, currency: "PKR", category: "Gift", date: "2026-11-29", paid_from: "f1" } },
+    { id: "e", created_at: 5, deleted: 1, data: { type: "expense", amount: 9, currency: "PKR", category: "Groceries", date: "2026-11-30", paid_from: "f1" } },
+    { id: "g", created_at: 6, data: { type: "expense", amount: 500, currency: "PKR", category: "Groceries", date: "2026-11-30" } },
+    { id: "h", created_at: 7, data: { type: "expense", amount: 700, currency: "PKR", category: "Groceries", date: "2026-11-30" } },
+    { id: "i", created_at: 8, data: { type: "expense", amount: 700, currency: "PKR", category: "Groceries", date: "2026-11-01" } },
+  ];
+  const list = [it("x1", "Bread", { done: true, money_id: "g" }), it("x2", "Eggs", { done: true, money_id: "i" })];
+  assert.deepStrictEqual(c.purchasesFor(it("p", "Mint", { fund_id: "f1" }), money, list, { today: T }).map((m) => m.id), ["b", "a"]);
+  assert.deepStrictEqual(c.purchasesFor(it("p", "Mint", { fund_id: "f1", money_id: "b" }), money, list, { today: T }).map((m) => m.id), ["a"]);
+  assert.deepStrictEqual(c.purchasesFor(it("p", "Mint"), money, list, { today: T }).map((m) => m.id), ["g"], "your own: recent ones with things from the list on them");
+});
 ok("one price for several on a hisaab: what's left, the message to send, and a deleted purchase", () => {
   const fund = { id: "f1", data: { from: "Mother", purpose: "Groceries", amount: 5000, date: "2026-11-28", moves: [] } };
   const it = (id, name) => ({ id, data: { name, list: "grocery", mode: "store", today: true, done: true, money_id: "m1", fund_id: "f1" } });

@@ -5,6 +5,7 @@
 import { isValidDate, isValidTime, toEpoch } from "./dates";
 import { EXPENSE_CATEGORIES, FundMove, INCOME_CATEGORIES, isKind, Kind, KindData, OwedMove, PotData, PotMove, PotRule, PotSplit, PotType, Relation, RELATIONS } from "./kinds";
 import { potMoveFor } from "./pots";
+import { nameWithoutQty } from "./purchase";
 import { cleanChange, describeRecord, KIND_SPECS, recordDoc, type Found } from "./assist";
 import { normalize, scoreDoc } from "./search";
 
@@ -140,7 +141,9 @@ export function cleanAction(raw: any, ctx: CaptureCtx): Action | null {
       const name = str(raw.name, 120);
       if (!name) return null;
       const mode = oneOf(raw.mode, ["store", "online"] as const, "store");
-      const item: Action = { type, name, qty: str(raw.qty, 40) || undefined, list: oneOf(raw.list, ["grocery", "shopping"] as const, "grocery"), mode, today: mode === "store" ? raw.today !== false : false };
+      const qty = str(raw.qty, 40) || undefined;
+      // "Mint (a little)" with "a little" as the quantity too: the name says it once, without it
+      const item: Action = { type, name: nameWithoutQty(name, qty), qty, list: oneOf(raw.list, ["grocery", "shopping"] as const, "grocery"), mode, today: mode === "store" ? raw.today !== false : false };
       const from_fund = fundRef(raw.from_fund, ctx);
       return from_fund ? Object.assign(item, { from_fund }) : item;
     }

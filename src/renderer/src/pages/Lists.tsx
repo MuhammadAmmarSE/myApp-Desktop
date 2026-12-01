@@ -6,7 +6,7 @@ import { useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import clsx from "clsx";
 import { Check, ClipboardCopy, Globe, Plus, ReceiptText, Repeat2, RotateCcw, ShoppingBasket, ShoppingCart, Store, Trash2, Undo2, type LucideIcon } from "lucide-react";
-import { boughtWith, buyableItems, isoDate, itemsOfMoney, type ItemData, type Rec } from "@myapp/core";
+import { boughtWith, buyableItems, isoDate, itemLabel, itemsOfMoney, type ItemData, type Rec } from "@myapp/core";
 import { Button, Card, CardTitle, Chip, Dialog, Empty, IconButton, Segmented, Tag, toast, useContextMenu } from "@/components/ui";
 import { BulkBar } from "@/components/BulkBar";
 import { ItemRow } from "@/components/rows";
@@ -32,7 +32,7 @@ const placeOf = (c: Col): Pick<ItemData, "mode" | "today"> => (c === "online" ? 
 
 // today's list as words, by list: "Grocery: milk (2), eggs · Shopping: batteries"
 export function listText(items: Rec<"item">[]) {
-  const by = (l: ItemData["list"]) => items.filter((i) => i.data.list === l).map((i) => (i.data.qty ? `${i.data.name} (${i.data.qty})` : i.data.name));
+  const by = (l: ItemData["list"]) => items.filter((i) => i.data.list === l).map((i) => itemLabel(i));
   const parts = [
     ["Grocery", by("grocery")],
     ["Shopping", by("shopping")],

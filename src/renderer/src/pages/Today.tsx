@@ -88,7 +88,11 @@ export default function Today() {
   const spark = useMemo(() => {
     const days = Number(today.slice(8, 10));
     const per = new Array(days).fill(0);
-    for (const m of money_) if (m.data.type === "expense" && m.data.date.slice(0, 7) === today.slice(0, 7) && (m.data.currency || currency) === currency) per[Number(m.data.date.slice(8, 10)) - 1] += m.data.amount;
+    // up to today: something dated later this month isn't spent yet (and has no day on the line)
+    for (const m of money_) {
+      const day = Number(m.data.date.slice(8, 10)) - 1;
+      if (m.data.type === "expense" && m.data.date.slice(0, 7) === today.slice(0, 7) && day >= 0 && day < days && (m.data.currency || currency) === currency) per[day] += Number(m.data.amount) || 0;
+    }
     let run = 0;
     return per.map((v) => (run += v));
   }, [money_, today, currency]);

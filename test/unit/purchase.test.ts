@@ -12,7 +12,7 @@ vi.mock("@/lib/bridge", () => ({
 
 const { useRecords } = await import("@/store/records");
 const { useSettings } = await import("@/store/settings");
-const { buyTogether, unbuyAll, unbuyOne, setPurchaseFund } = await import("@/lib/purchase");
+const { addToPurchase, buyTogether, unbuyAll, unbuyOne, setPurchaseFund } = await import("@/lib/purchase");
 const { moveOntoFund, removeSpend, takeOffFund } = await import("@/lib/funds");
 const { createPot } = await import("@/lib/pots");
 
@@ -227,5 +227,60 @@ describe("one price for several on a hisaab", () => {
     setPurchaseFund(r.money.id, null);
     expect(fundOf(fund.id).left).toBe(3000);
     expect(totals().spent).toBe(3000);
+  });
+});
+
+describe("something bought with a purchase already noted joins it", () => {
+  let fund: Rec<"fund">;
+  let fruit: Rec<"item">[];
+  beforeEach(() => {
+    fund = st().create("fund", { from: "Aunt", purpose: "Groceries", amount: 3000, currency: "PKR", date: today, moves: [], closed: false });
+    fruit = ["Apples", "Bananas", "Grapes", "Mint"].map((name) => st().create("item", { name, list: "grocery", mode: "store", today: true, done: false, fund_id: fund.id }));
+  });
+
+  it("on her hisaab: bought, on the purchase, the note names it, nothing more spent; undo puts it back", () => {
+    const r = buyTogether(
+      fruit.slice(0, 3).map((f) => f.id),
+      { amount: 900, fundId: fund.id },
+    )!;
+    expect(fundOf(fund.id).toBuy.map((i) => i.data.name)).toEqual(["Mint"]);
+    const undo = addToPurchase(item(fruit[3].id), r.money.id)!;
+    expect(item(fruit[3].id).data).toMatchObject({ done: true, money_id: r.money.id, price: null, fund_id: fund.id });
+    expect((st().byId[r.money.id] as Rec<"money">).data).toMatchObject({ amount: 900, note: "Apples, Bananas, Grapes and Mint" });
+    expect(fundOf(fund.id)).toMatchObject({ spent: 900, left: 2100 });
+    expect(fundOf(fund.id).toBuy).toHaveLength(0);
+    expect(totals().spent).toBe(2000);
+    undo();
+    expect(item(fruit[3].id).data.done).toBe(false);
+    expect(item(fruit[3].id).data.money_id).toBeFalsy();
+    expect((st().byId[r.money.id] as Rec<"money">).data.note).toBe("Apples, Bananas and Grapes");
+    expect(fundOf(fund.id).toBuy.map((i) => i.data.name)).toEqual(["Mint"]);
+  });
+
+  it("a purchase of one, priced on its own: both are one price for two now; a note you wrote stays", () => {
+    const yogurt = st().create("item", { name: "Yogurt", qty: "2 kg", list: "grocery", mode: "store", today: true, done: false });
+    const m = st().create("money", { type: "expense", amount: 680, currency: "PKR", category: "Groceries", note: "Yogurt (2 kg)", date: today });
+    st().update<"item">(yogurt.id, { done: true, done_at: Date.now(), money_id: m.id, price: 680 });
+    const mint = st().create("item", { name: "Mint (a little)", qty: "a little", list: "grocery", mode: "store", today: true, done: false });
+    const undo = addToPurchase(item(mint.id), m.id)!;
+    expect(item(yogurt.id).data.price).toBeNull();
+    expect((st().byId[m.id] as Rec<"money">).data.note).toBe("Yogurt (2 kg) and Mint (a little)");
+    expect(totals().spent).toBe(2680);
+    undo();
+    expect(item(yogurt.id).data.price).toBe(680);
+    expect((st().byId[m.id] as Rec<"money">).data.note).toBe("Yogurt (2 kg)");
+    st().update<"money">(m.id, { note: "Dairy from the corner shop" });
+    addToPurchase(item(mint.id), m.id);
+    expect((st().byId[m.id] as Rec<"money">).data.note).toBe("Dairy from the corner shop");
+  });
+
+  it("nothing joins a purchase that's gone, or when it already has its own", () => {
+    const r = buyTogether([fruit[0].id], { amount: 300, fundId: fund.id })!;
+    st().remove(r.money.id);
+    expect(addToPurchase(item(fruit[1].id), r.money.id)).toBeNull();
+    const own = buyTogether([fruit[1].id], { amount: 200, fundId: fund.id })!;
+    const other = buyTogether([fruit[2].id], { amount: 100, fundId: fund.id })!;
+    expect(addToPurchase(item(fruit[1].id), other.money.id)).toBeNull();
+    expect(item(fruit[1].id).data.money_id).toBe(own.money.id);
   });
 });

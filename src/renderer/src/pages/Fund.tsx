@@ -4,8 +4,8 @@
 import { useMemo, useState } from "react";
 import { motion } from "motion/react";
 import clsx from "clsx";
-import { ArrowDownLeft, ArrowLeft, ArrowUpRight, Check, Copy, HandCoins, History, Pencil, Plus, ReceiptText, RotateCcw, ShoppingBasket, Trash2, Undo2, UserRound, Wallet } from "lucide-react";
-import { fundCandidates, fundSummary, hisaabText, isoDate, type FundMoveType, type Rec } from "@myapp/core";
+import { ArrowDownLeft, ArrowLeft, ArrowUpRight, Check, Copy, HandCoins, History, ListPlus, Pencil, Plus, ReceiptText, RotateCcw, ShoppingBasket, Trash2, Undo2, UserRound, Wallet } from "lucide-react";
+import { fundCandidates, fundSummary, hisaabText, isoDate, itemLabel, type FundMoveType, type Rec } from "@myapp/core";
 import { Button, Card, CardTitle, Dialog, Empty, Field, IconButton, Input, NumberInput, Tag, toast, useContextMenu } from "@/components/ui";
 import { useList, useRecords } from "@/store/records";
 import { useSettings } from "@/store/settings";
@@ -119,6 +119,12 @@ export default function Fund({ params }: { params: Record<string, string> }) {
     toast.undo(`Deleted the hisaab from ${who}`, undo);
   };
   const buy = (it: Rec<"item">) => edit("item", it, { buying: true });
+  // a purchase on it that something still to buy could join
+  const canJoin = s.spends.some((m) => m.data.type === "expense");
+  const removeItem = (it: Rec<"item">) => {
+    useRecords.getState().remove(it.id);
+    toast.undo(`${itemLabel(it)} deleted`, () => useRecords.getState().restore(it));
+  };
 
   return (
     <div className="h-full overflow-y-auto px-8 pb-24 pt-6" data-testid="fund">
@@ -198,14 +204,29 @@ export default function Fund({ params }: { params: Record<string, string> }) {
                   {[...s.toBuy, ...s.unpriced].map((it) => {
                     const unpriced = it.data.done;
                     return (
-                      <div key={it.id} className="group flex items-center gap-3 rounded-[10px] px-2 py-2 hover:bg-hover" data-tobuy={it.id}>
+                      <div
+                        key={it.id}
+                        className="group flex items-center gap-3 rounded-[10px] px-2 py-2 hover:bg-hover"
+                        data-tobuy={it.id}
+                        onContextMenu={(e) =>
+                          ctx(e, [
+                            { label: "Edit", icon: Pencil, onSelect: () => edit("item", it) },
+                            { label: unpriced ? "Add the price" : "Bought", icon: Check, onSelect: () => buy(it) },
+                            ...(canJoin ? [{ label: "Add to a purchase", icon: ListPlus, onSelect: () => edit("join", it) }] : []),
+                            { type: "separator" as const },
+                            { label: "Delete", icon: Trash2, danger: true, onSelect: () => removeItem(it) },
+                          ])
+                        }
+                      >
                         <span className={clsx("grid h-8 w-8 shrink-0 place-items-center rounded-[9px]", unpriced ? "bg-[color-mix(in_srgb,var(--c-warn)_15%,transparent)] text-warn" : "bg-surface2 text-text3 hairline")}>
                           {unpriced ? <Wallet size={15} /> : <ShoppingBasket size={15} />}
                         </span>
                         <button type="button" onClick={() => edit("item", it)} className="min-w-0 flex-1 text-left">
-                          <div className="truncate text-[13px]">{it.data.qty ? `${it.data.name} (${it.data.qty})` : it.data.name}</div>
+                          <div className="truncate text-[13px]">{itemLabel(it)}</div>
                           <div className="text-[11.5px] text-text3">{unpriced ? "Bought, price not noted yet" : it.data.today && it.data.mode === "store" ? "On today's list" : it.data.mode === "online" ? "To order online" : "For a later shop"}</div>
                         </button>
+                        {canJoin && <IconButton icon={ListPlus} size="sm" label={`Add ${itemLabel(it)} to a purchase`} className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100" onClick={() => edit("join", it)} />}
+                        <IconButton icon={Trash2} size="sm" label={`Delete ${itemLabel(it)}`} className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100" onClick={() => removeItem(it)} />
                         <Button size="xs" icon={Check} onClick={() => buy(it)}>
                           {unpriced ? "Add the price" : "Bought"}
                         </Button>

@@ -29,6 +29,7 @@ export type EditKind =
   | "pot"
   | "pot_move"
   | "purchase"
+  | "join"
   | "owed"
   | "owed_step";
 export type Editing = { kind: EditKind; rec?: Rec | null; preset?: Record<string, any>; n: number };
