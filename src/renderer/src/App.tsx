@@ -16,6 +16,7 @@ import { bridge } from "@/lib/bridge";
 import { match, navigate, useLocation } from "@/lib/router";
 import { useGlobalKeys } from "@/lib/keys";
 import { startAlerts } from "@/lib/alerts";
+import { startNudges } from "@/lib/nudges";
 import { startActivity } from "@/lib/activity";
 import { useRecords } from "@/store/records";
 import { useSettings } from "@/store/settings";
@@ -54,6 +55,7 @@ const Owed = lazy(() => import("@/pages/Owed"));
 const Interests = lazy(() => import("@/pages/Interests"));
 const Assistant = lazy(() => import("@/pages/Assistant"));
 const Settings = lazy(() => import("@/pages/Settings"));
+const Nudges = lazy(() => import("@/pages/Nudges"));
 const Quick = lazy(() => import("@/pages/Quick"));
 
 const ROUTES: [string, ComponentType<{ params: Record<string, string> }>][] = [
@@ -78,6 +80,7 @@ const ROUTES: [string, ComponentType<{ params: Record<string, string> }>][] = [
   ["/assistant", Assistant],
   ["/assistant/:id", Assistant],
   ["/settings", Settings],
+  ["/nudges", Nudges],
 ];
 
 // one key per section, so moving inside a section (one note to the next) doesn't replay the entrance
@@ -198,6 +201,7 @@ function ShellEffects() {
   useEffect(() => {
     startSync();
     startAlerts();
+    startNudges();
     return bridge.on("command", handleCommand);
   }, []);
   // Quick capture asks which of your records some words may be about ("make that 2000")
