@@ -327,6 +327,7 @@ export const FEATURES: Feature[] = [
     how: [
       "Phone: most rows swipe right for their main action and left to delete (Undo); hold a row for its menu; swipe the page for its tabs; pull down to sync.",
       "Voice: the microphone in Capture and the Assistant, on the phone and the computer (also in the computer's Quick capture). It stops when you stop talking and sends after a moment (Edit holds it); answers to what you said are read aloud, then it listens for your reply.",
+      "Phone: “Hey app” (Settings → Voice, off until switched on) opens the Assistant already listening, while the app is open; it's heard on the phone itself and nothing is sent anywhere. How easily it wakes can be set (fewer false starts, normal, hears me easily). Teach it your voice (say “Hey app” four times) and only your voice wakes it; Try it shows how well it matches, and the voice print stays on the phone.",
       "Computer: Alt/⌥ Space from any app opens the Assistant listening, or stops it (the keys can be changed in Settings → Assistant).",
       "Phone icon shortcuts: Capture, New to-do, Search, Ask the assistant.",
       "Computer: Ctrl/⌘ / lists the keyboard shortcuts; Ctrl/⌘ 1-8 go to Today, Calendar, To-dos, Lists, Notes, Money, People, Assistant; N adds one on any page; redline:// links open the app.",
