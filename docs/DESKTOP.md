@@ -87,8 +87,9 @@ main process (Node)                       screens (Chromium, sandboxed)
   first (`/runs/:id/events?tail=1`: the last three of your messages and everything after), then
   followed with `after` as before. Scrolled near the top, the page before it comes in above
   (`?before=<first>`, put in front with core's `withOlder`) and what you're reading stays where
-  it is (its distance from the bottom is kept across the change, in a layout effect, before the
-  page paints). A page too short to scroll reads back by itself; one that can't be read offers to
+  it is: the message at the top of the view is put back where it was, in a layout effect, before
+  the page paints (`anchorOf` / `holdAnchor`). Keeping the distance from the bottom instead
+  counted anything that grew below meanwhile, a summary opening or a reply arriving. A page too short to scroll reads back by itself; one that can't be read offers to
   try again. A server from before pages answers the tail from the start, and the chat reads on.
   At the end it follows what comes; you leave the end only by scrolling up yourself. Further up,
   the way back counts what came meanwhile ("2 new"). What was there when it opened, or is read
@@ -121,7 +122,8 @@ main process (Node)                       screens (Chromium, sandboxed)
   (`components/assistant/Proposal.tsx`). Save runs `lib/proposals.ts`: cleaned again against this
   computer's records (core's `cleanChange`), saved through `store/records.ts`, Undo in the toast.
   What you decided goes to `/operator/runs/:id/proposals/:callId` and is kept in the records
-  store's `meta` until the server has it, so a card can't be saved twice.
+  store's `meta` until the server has it, so a card can't be saved twice; then in memory until the
+  chat hears back, so the card never goes back to asking in between.
 
 ## Look and motion
 

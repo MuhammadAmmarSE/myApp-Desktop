@@ -424,6 +424,25 @@ function Blocked() {
 // ---------------- one conversation ----------------
 type EventsAnswer = { run: Run; events: OpEvent[]; last: number; first?: number; more?: boolean };
 
+// what you're reading in a scrolled list: the first message showing at the top (not a time, not the
+// "earlier" row) and where it is in the view; and the distance from the bottom, should it be gone
+type Anchor = { el: Element | null; top: number; bottom: number };
+function anchorOf(el: HTMLElement): Anchor {
+  const list = el.firstElementChild;
+  const top = el.getBoundingClientRect().top;
+  const bottom = el.scrollHeight - el.scrollTop;
+  for (const child of list ? Array.from(list.children) : []) {
+    if (child.matches('[data-testid="time-mark"], [data-testid="earlier"], [aria-label="Reading earlier messages"]')) continue;
+    const r = child.getBoundingClientRect();
+    if (r.bottom > top) return { el: child, top: r.top - top, bottom };
+  }
+  return { el: null, top: 0, bottom };
+}
+function holdAnchor(el: HTMLElement, a: Anchor) {
+  if (a.el && a.el.isConnected) el.scrollTop += a.el.getBoundingClientRect().top - el.getBoundingClientRect().top - a.top;
+  else el.scrollTop = el.scrollHeight - a.bottom;
+}
+
 // a message that was already there (the chat opening, or read back above): it's simply there, with
 // no entrance; what arrives while you watch rises in
 function Arrive({ still, children }: { still: boolean; children: ReactNode }) {
@@ -558,10 +577,12 @@ function Conversation({ runId }: { runId: number }) {
     } else if (up && atEnd) setAtEnd(false);
     if (el.scrollTop < 480) void loadEarlier();
   };
-  // read back the page before what's shown; what you're reading stays where it is (its distance
-  // from the bottom is kept across the change, before the page paints)
+  // read back the page before what's shown; what you're reading stays where it is: the message at
+  // the top of the view is put back where it was, before the page paints. (Keeping the distance
+  // from the bottom instead counted anything that grew below meanwhile, a summary opening or a
+  // reply arriving, and moved you by that much.)
   const reading_ = useRef(false);
-  const keep = useRef<number | null>(null);
+  const keep = useRef<Anchor | null>(null);
   const loadEarlier = async (again = false) => {
     if (reading_.current || !earlier.more || (earlier.failed && !again)) return;
     reading_.current = true;
@@ -569,7 +590,7 @@ function Conversation({ runId }: { runId: number }) {
     try {
       const r = await api<EventsAnswer>("GET", `/operator/runs/${runId}/events?before=${earlier.first}&include_children=1`, undefined, { timeoutMs: 30000 });
       const el = scroller.current;
-      if (el) keep.current = el.scrollHeight - el.scrollTop;
+      if (el) keep.current = anchorOf(el);
       setEvents((prev) => withOlder(r.events, prev));
       setEarlier({ first: Number(r.first) || 0, more: !!r.more, loading: false, failed: false });
     } catch {
@@ -580,8 +601,8 @@ function Conversation({ runId }: { runId: number }) {
   };
   useLayoutEffect(() => {
     const el = scroller.current;
-    if (el && keep.current !== null) {
-      el.scrollTop = el.scrollHeight - keep.current;
+    if (el && keep.current) {
+      holdAnchor(el, keep.current);
       lastTop.current = el.scrollTop;
       keep.current = null;
     }

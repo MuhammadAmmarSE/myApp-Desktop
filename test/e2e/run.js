@@ -1656,14 +1656,15 @@ async function scenario(name, fn, always = false) {
       await tl.getByText("Looked back in this chat").first().waitFor();
       await tl.getByText("Read “website” on Claude").first().waitFor();
       await tl.getByText(/^Today, /).first().waitFor();
-      // up: the earlier page comes in above, and what you were reading stays put
+      // up: the earlier page comes in above, and what you were reading stays put, to the pixel (the
+      // summary just opened is still growing below it: that mustn't move it)
       const anchor = tl.getByText("turn 5: what did we keep in the end?");
       await tl.evaluate((el) => (el.scrollTop = 0));
       const before = (await anchor.boundingBox()).y;
       await tl.getByText("turn 4:").waitFor({ timeout: 10000 });
       await sleep(400);
       const after = (await anchor.boundingBox()).y;
-      if (Math.abs(after - before) > 40) throw new Error(`what you were reading moved: ${before} → ${after}`);
+      if (Math.abs(after - before) > 2) throw new Error(`what you were reading moved: ${before} → ${after}`);
       await tl.getByText(/^Yesterday, /).first().waitFor();
       for (let i = 0; i < 6 && !(await tl.getByText("turn 1:").count()); i++) {
         await tl.evaluate((el) => (el.scrollTop = 0));
