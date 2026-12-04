@@ -1601,6 +1601,94 @@ async function scenario(name, fn, always = false) {
     await until("deleted from Capture", async () => (await topups()).length === 0);
   });
 
+  await scenario("long chat: opens at its end on its newest page, reads back as you scroll up without moving, shows the time and the summary note; something new while you're up is counted", async () => {
+    // a chat over three days: 7 turns of a few steps each, a summary note today, a look back, a
+    // Claude session read
+    const [[me]] = await db().query("SELECT id FROM users WHERE email = ?", [EMAIL]);
+    const dayMs = 86400000;
+    const start = new Date();
+    start.setHours(9, 0, 0, 0);
+    let at = start.getTime() - 2 * dayMs;
+    const [r] = await db().query("INSERT INTO op_runs (user_id, kind, title, status, created_at, updated_at) VALUES (?, 'operator', 'Tidy the server logs', 'done', ?, ?)", [me.id, at, at]);
+    const run = r.insertId;
+    let n = 0;
+    const add = async (type, data, gap = 4000) => {
+      at += gap;
+      await db().query("INSERT INTO op_events (run_id, at, type, data) VALUES (?, ?, ?, ?)", [run, at, type, JSON.stringify(data)]);
+    };
+    const stepOf = async (tool, args, summary, out = 0) => {
+      const id = `lc${++n}`;
+      await add("tool", { call_id: id, tool, args });
+      for (let k = 0; k < out; k++) await add("output", { text: `${tool} line ${k}\n` }, 300);
+      if (tool === "run_command") await add("command_done", { exit_code: 0 });
+      await add("tool_result", { call_id: id, ok: true, summary });
+    };
+    const turns = [
+      [0, "turn 1: what's taking the disk space?"],
+      [45 * 60000, "turn 2: clear the old logs"],
+      [dayMs - 50 * 60000, "turn 3: and the nginx ones, keep a week"],
+      [10 * 60000, "turn 4: check the backups ran"],
+      [dayMs - 20 * 60000, "turn 5: what did we keep in the end?"],
+      [3 * 60000, "turn 6: read what my website session said"],
+      [2 * 60000, "turn 7: good, wrap it up"],
+    ];
+    for (const [i, [gap, text]] of turns.entries()) {
+      await add("user", { text }, gap);
+      if (i === 4) await add("compacted", { steps: 40, kept: 8, count: 1, summary: "Their request: keep the server's disk tidy.\nDone:\n- Cleared /var/log/app (freed 2.1 GB)." });
+      for (let k = 0; k < 3; k++) await stepOf("run_command", { command: `du -sh /var/log/* # ${i}.${k}` }, "Done", 6);
+      if (i === 4) await stepOf("earlier_steps", { query: "nginx" }, "Read 2 earlier steps");
+      if (i === 5) await stepOf("claude_read", { session: "website" }, "Read 6 messages from “website” · idle");
+      await add("reply", { text: `answer ${i + 1}: all done for this part.` });
+    }
+    // (the app's requests go through the main process, so what it asked for is checked by what shows)
+    {
+      await go(`/assistant/${run}`);
+      const tl = win.getByTestId("timeline");
+      await tl.getByText("turn 7: good, wrap it up").waitFor({ timeout: 15000 });
+      await sleep(800);
+      if (await tl.getByText("turn 4:").count()) throw new Error("opened with more than its newest page");
+      const pos = () => tl.evaluate((el) => ({ top: el.scrollTop, height: el.clientHeight, content: el.scrollHeight }));
+      let p = await pos();
+      if (p.content - p.top - p.height > 20) throw new Error(`not opened at the end: ${JSON.stringify(p)}`);
+      // the summary note, the step titles, the time
+      await tl.getByRole("button", { name: /Earlier part summarised to keep it quick\. Read the summary/ }).click();
+      await tl.getByTestId("compacted-summary").getByText("Cleared /var/log/app (freed 2.1 GB).", { exact: false }).waitFor();
+      await tl.getByText("Looked back in this chat").first().waitFor();
+      await tl.getByText("Read “website” on Claude").first().waitFor();
+      await tl.getByText(/^Today, /).first().waitFor();
+      // up: the earlier page comes in above, and what you were reading stays put, to the pixel (the
+      // summary just opened is still growing below it: that mustn't move it)
+      const anchor = tl.getByText("turn 5: what did we keep in the end?");
+      await tl.evaluate((el) => (el.scrollTop = 0));
+      const before = (await anchor.boundingBox()).y;
+      await tl.getByText("turn 4:").waitFor({ timeout: 10000 });
+      await sleep(400);
+      const after = (await anchor.boundingBox()).y;
+      if (Math.abs(after - before) > 2) throw new Error(`what you were reading moved: ${before} → ${after}`);
+      await tl.getByText(/^Yesterday, /).first().waitFor();
+      for (let i = 0; i < 6 && !(await tl.getByText("turn 1:").count()); i++) {
+        await tl.evaluate((el) => (el.scrollTop = 0));
+        await sleep(1000);
+      }
+      await tl.getByText("turn 1: what's taking the disk space?").waitFor();
+      if ((await tl.getByText(/^turn \d:/).count()) !== 7) throw new Error("every turn once");
+      if (await tl.getByTestId("earlier").count()) throw new Error("still offers earlier messages at the start");
+      // something new while you're up: counted on the button, you stay where you are
+      await tl.evaluate((el) => (el.scrollTop = 300));
+      await sleep(400);
+      await db().query("INSERT INTO op_events (run_id, at, type, data) VALUES (?, ?, 'reply', ?)", [run, Date.now(), JSON.stringify({ text: "One more thing: the backups ran at 2am." })]);
+      await win.getByRole("button", { name: "1 new. Go to the latest" }).waitFor({ timeout: 30000 });
+      p = await pos();
+      if (p.top > 600) throw new Error(`pulled down: ${JSON.stringify(p)}`);
+      await win.getByRole("button", { name: "1 new. Go to the latest" }).click();
+      await until("at the end", async () => {
+        const q = await pos();
+        return q.content - q.top - q.height < 30;
+      });
+      await tl.getByText("One more thing: the backups ran at 2am.").waitFor();
+    }
+  });
+
   await scenario("offline: changes made with no server are kept and sent when it comes back", async () => {
     await stopServer();
     await go("/todos?view=anytime");

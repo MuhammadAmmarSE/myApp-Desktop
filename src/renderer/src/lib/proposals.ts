@@ -17,9 +17,14 @@ type State = {
   loaded: boolean;
   // decisions the server doesn't have yet, by "runId:callId"
   pending: Record<string, Decision[]>;
+  // decisions the server has taken, kept until the chat hears back from it (only in memory: the
+  // server has them, and they reach the card with the chat's next events). Without them, a card
+  // went back to "Save this?" between the server taking a decision and the chat hearing of it
+  sent: Record<string, Decision[]>;
   load: () => void;
   add: (key: string, results: Decision[]) => void;
   drop: (key: string, indexes: number[]) => void;
+  settle: (key: string, indexes: number[]) => void;
 };
 
 const META = "proposal_decisions";
@@ -28,6 +33,7 @@ const save = (pending: Record<string, Decision[]>) => useRecords.getState().setM
 export const useProposals = create<State>((set, get) => ({
   loaded: false,
   pending: {},
+  sent: {},
   load: () => {
     if (get().loaded) return;
     let pending: Record<string, Decision[]> = {};
@@ -51,6 +57,16 @@ export const useProposals = create<State>((set, get) => ({
     set({ pending });
     save(pending);
   },
+  settle: (key, indexes) => {
+    const taken = (get().pending[key] || []).filter((d) => indexes.includes(d.index));
+    const left = (get().pending[key] || []).filter((d) => !indexes.includes(d.index));
+    const pending = Object.assign({}, get().pending);
+    if (left.length) pending[key] = left;
+    else delete pending[key];
+    const sent = Object.assign({}, get().sent, { [key]: (get().sent[key] || []).concat(taken) });
+    set({ pending, sent });
+    save(pending);
+  },
 }));
 
 const keyOf = (runId: number, callId: string) => `${runId}:${callId}`;
@@ -58,7 +74,8 @@ const keyOf = (runId: number, callId: string) => `${runId}:${callId}`;
 // what's decided on a card: what the server has, then what this computer hasn't sent yet
 export function decisionsOf(runId: number, p: ProposalItem, pending: Record<string, Decision[]>): Record<number, { saved: boolean; recordId?: string }> {
   const out: Record<number, { saved: boolean; recordId?: string }> = Object.assign({}, p.decided);
-  for (const d of pending[keyOf(runId, p.id)] || []) if (!out[d.index]) out[d.index] = { saved: d.saved, recordId: d.record_id };
+  const key = keyOf(runId, p.id);
+  for (const d of (pending[key] || []).concat(useProposals.getState().sent[key] || [])) if (!out[d.index]) out[d.index] = { saved: d.saved, recordId: d.record_id };
   return out;
 }
 
@@ -113,7 +130,7 @@ export async function flush(runId: number, callId: string) {
   if (!results || !results.length) return;
   try {
     await api("POST", `/operator/runs/${runId}/proposals/${encodeURIComponent(callId)}`, { results });
-    useProposals.getState().drop(
+    useProposals.getState().settle(
       key,
       results.map((r) => r.index),
     );

@@ -1,4 +1,6 @@
 import type { Change } from "./assist";
+import { isoDate } from "./dates";
+import { whenWord } from "./format";
 
 // Turns a conversation's events (and those of the Claude sessions it started) into what the screen
 // shows: your messages, its answers, and one card per step with its question, output and result.
@@ -79,8 +81,24 @@ export type OpItem =
   | { kind: "reply"; id: number; text: string; at: number; voiced?: boolean }
   | { kind: "error"; id: number; text: string; at: number }
   | { kind: "stopped"; id: number; at: number }
+  | Compacted
   | ClaudeReport
   | Step;
+
+// A long chat: the part before here now reaches the assistant as a summary (the server keeps what
+// it sends the AI short). Nothing is deleted, and the assistant can read any of it again.
+export interface Compacted {
+  kind: "compacted";
+  id: number;
+  count: number; // the how-many-th summary of this chat
+  summary: string;
+  at: number;
+}
+// what the chat says about it, the same on the phone and the computer
+export const compactedWords = (c: Compacted): { title: string; detail: string } => ({
+  title: c.count > 1 ? "Summarised again to keep it quick" : "Earlier part summarised to keep it quick",
+  detail: "From here on the assistant works from a summary of what came before. Nothing is deleted: everything is still here, and it can look back at any of it.",
+});
 
 // one of your Claude sessions on claude.ai reported back (what Claude says it did, as it said it)
 export type ClaudeReportStatus = "done" | "needs_you" | "working" | "failed";
@@ -99,6 +117,13 @@ const REPORT_STATUSES: ClaudeReportStatus[] = ["done", "needs_you", "working", "
 export const reportStatusWords = (s: string): string => (s === "done" ? "Finished" : s === "needs_you" ? "Needs you" : s === "working" ? "Still working" : s === "failed" ? "Couldn't do it" : "Reported");
 
 const MAX_OUTPUT = 20000;
+
+// A long chat opens on its newest page (the server's tail) and reads back a page at a time: a page
+// read back goes before what's already there, in order, nothing twice.
+export function withOlder(older: OpEvent[], events: OpEvent[]): OpEvent[] {
+  const from = events.length ? events[0].id : Infinity;
+  return older.filter((e) => e.id < from).concat(events);
+}
 
 export function buildTimeline(events: OpEvent[], conversationId: number): OpItem[] {
   const items: OpItem[] = [];
@@ -154,6 +179,9 @@ export function buildTimeline(events: OpEvent[], conversationId: number): OpItem
         if (open && open.status === "running") open.status = "failed";
         open = null;
         items.push({ kind: "stopped", id: e.id, at: e.at });
+        break;
+      case "compacted":
+        items.push({ kind: "compacted", id: e.id, count: Math.max(1, Number(d.count) || 1), summary: String(d.summary || ""), at: e.at });
         break;
       case "claude_report":
         items.push({
@@ -226,6 +254,19 @@ export function buildTimeline(events: OpEvent[], conversationId: number): OpItem
   return items;
 }
 
+// Where a chat shows the time, quietly between messages: before the first, after a pause of half an
+// hour, and when a new day starts. -> Map(item id -> "Today, 2:05pm")
+export function timeMarks(items: OpItem[], gapMs = 30 * 60000): Map<number, string> {
+  const marks = new Map<number, string>();
+  let prev = 0;
+  for (const it of items) {
+    if (!(it.at > 0)) continue;
+    if (!prev || it.at - prev >= gapMs || isoDate(new Date(it.at)) !== isoDate(new Date(prev))) marks.set(it.id, whenWord(it.at));
+    prev = it.at;
+  }
+  return marks;
+}
+
 // the conversation's question that is waiting for you right now, if any
 export const pendingAsks = (items: OpItem[]): AskItem[] => {
   const out: AskItem[] = [];
@@ -248,6 +289,8 @@ const TITLES: Record<string, string> = {
   claude_sessions: "Looked at your Claude sessions",
   claude_save_session: "Saved a Claude session",
   claude_send: "Sent to a Claude session",
+  claude_read: "Read a Claude session",
+  earlier_steps: "Looked back in this chat",
   find_records: "Looked through your records",
   get_records: "Read your records",
   money_totals: "Added up your money",
@@ -283,6 +326,13 @@ export function describeStep(s: Step): { title: string; code: string; why: strin
     return { title: a.session ? `Sent to “${a.session}” on Claude` : title, code: a.message || "", why: "" };
   }
   if (s.tool === "claude_save_session") return { title, code: [a.name, a.note].filter(Boolean).join(" · "), why: "" };
+  if (s.tool === "claude_read") return { title: a.session ? `Read “${a.session}” on Claude` : title, code: "", why: "" };
+  if (s.tool === "earlier_steps") {
+    const words = a.query ? `"${a.query}"` : "";
+    const from = Number(a.from) || 0;
+    const to = Number(a.to) || from;
+    return { title, code: words || (from ? (to > from ? `steps ${from}–${to}` : `step ${from}`) : ""), why: "" };
+  }
   return { title, code: "", why: "" };
 }
 

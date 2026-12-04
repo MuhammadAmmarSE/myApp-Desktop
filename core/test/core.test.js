@@ -570,6 +570,47 @@ ok("operator: Claude sessions on claude.ai", () => {
   );
   assert.strictEqual(c.reportStatusWords("needs_you"), "Needs you");
 });
+ok("operator: a long chat summarised, looking back in it, reading a Claude session, pages put together", () => {
+  const ev = (id, type, data, run_id = 7) => ({ id, run_id, at: id * 1000, type, data });
+  const items = c.buildTimeline(
+    [
+      ev(1, "user", { text: "tidy the logs" }),
+      ev(2, "compacted", { steps: 29, kept: 2, count: 1, tokens_before: 41000, tokens_after: 12000, summary: "Their request: tidy the logs." }),
+      ev(3, "tool", { call_id: "c1", tool: "earlier_steps", args: { query: "MARK-01" } }),
+      ev(4, "tool_result", { call_id: "c1", ok: true, summary: "Read 2 earlier steps" }),
+      ev(5, "compacted", { count: 2, summary: "Their request: tidy the logs, again." }),
+      ev(6, "compacted", {}),
+    ],
+    7,
+  );
+  assert.deepStrictEqual(items.map((i) => i.kind), ["user", "compacted", "step", "compacted", "compacted"]);
+  assert.deepStrictEqual([items[1].id, items[1].count, items[1].summary, items[1].at], [2, 1, "Their request: tidy the logs.", 2000]);
+  assert.deepStrictEqual([items[4].count, items[4].summary], [1, ""], "nothing said: the first, no summary to show");
+  assert.strictEqual(c.compactedWords(items[1]).title, "Earlier part summarised to keep it quick");
+  assert.strictEqual(c.compactedWords(items[3]).title, "Summarised again to keep it quick");
+  assert.ok(/Nothing is deleted/.test(c.compactedWords(items[1]).detail));
+  assert.deepStrictEqual(c.describeStep(items[2]), { title: "Looked back in this chat", code: '"MARK-01"', why: "" });
+  const back = (args) => c.describeStep({ kind: "step", tool: "earlier_steps", args, status: "ok" }).code;
+  assert.deepStrictEqual([back({ from: 3, to: 8 }), back({ from: 3 }), back({})], ["steps 3–8", "step 3", ""]);
+  assert.deepStrictEqual(c.describeStep({ kind: "step", tool: "claude_read", args: { session: "website", limit: 5 }, status: "ok" }), { title: "Read “website” on Claude", code: "", why: "" });
+  assert.strictEqual(c.describeStep({ kind: "step", tool: "claude_read", args: {}, status: "ok" }).title, "Read a Claude session");
+  // the time, between messages: the first, after half an hour, a new day
+  const at = (d, h, m) => new Date(2026, 11, d, h, m).getTime();
+  const marks = c.timeMarks([
+    { kind: "user", id: 1, at: at(3, 9, 0) },
+    { kind: "reply", id: 2, at: at(3, 9, 1) },
+    { kind: "user", id: 3, at: at(3, 9, 40) },
+    { kind: "reply", id: 4, at: at(3, 23, 59) },
+    { kind: "user", id: 5, at: at(4, 0, 1) },
+    { kind: "stopped", id: 6, at: 0 },
+  ]);
+  assert.deepStrictEqual([...marks.keys()], [1, 3, 4, 5]);
+  assert.strictEqual(marks.get(1), c.whenWord(at(3, 9, 0)));
+  // a page read back goes in front, in order, and nothing comes twice
+  const now = [ev(10, "user", { text: "b" }), ev(11, "reply", { text: "B" })];
+  assert.deepStrictEqual(c.withOlder([ev(8, "user", { text: "a" }), ev(9, "reply", { text: "A" }), ev(10, "user", { text: "b" })], now).map((e) => e.id), [8, 9, 10, 11]);
+  assert.deepStrictEqual(c.withOlder([ev(1, "user", {})], []).map((e) => e.id), [1]);
+});
 ok("pots: give money jobs, spend from them, move between them", () => {
   const today = "2026-11-28";
   const pots = [

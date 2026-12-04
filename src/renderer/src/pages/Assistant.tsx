@@ -3,11 +3,11 @@
 // archive, search). A chat shows your words, each step as it happens, and its answer; risky steps
 // wait for your fingerprint or password. Write more to carry a task on, or while it works to
 // steer it; Stop ends it.
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import clsx from "clsx";
-import { Archive, ArchiveRestore, ArrowDown, Bot, CircleAlert, CircleCheck, CircleStop, MessageSquarePlus, MoreHorizontal, Pencil, Search, Server, Settings2, Star, Trash2, Volume2, VolumeX } from "lucide-react";
-import { buildTimeline, spokenAnswer, type OpEvent } from "@myapp/core";
+import { Archive, ArchiveRestore, ArrowDown, Bot, ChevronUp, CircleAlert, CircleCheck, CircleStop, MessageSquarePlus, MoreHorizontal, Pencil, Search, Server, Settings2, Star, Trash2, Volume2, VolumeX } from "lucide-react";
+import { buildTimeline, spokenAnswer, timeMarks, withOlder, type OpEvent, type OpItem } from "@myapp/core";
 import { useNudges } from "@/lib/nudges";
 import { NudgeRow } from "@/components/NudgeCard";
 import { decide, decisionsOf, useProposals } from "@/lib/proposals";
@@ -17,6 +17,7 @@ import { StepCard } from "@/components/assistant/Steps";
 import { LookedUp, ProposalCard, READ_TOOLS } from "@/components/assistant/Proposal";
 import { Reply } from "@/components/assistant/Reply";
 import { ClaudeReportCard } from "@/components/assistant/ClaudeReport";
+import { CompactedNote } from "@/components/assistant/Compacted";
 import { Composer } from "@/components/assistant/Composer";
 import { SentFiles } from "@/components/assistant/Files";
 import { availabilityOf, deleteChat, markChat, renameChat, useOperator, type ChatCounts, type Run } from "@/store/operator";
@@ -30,7 +31,7 @@ import type { Photo } from "@/lib/images";
 import { PhotoEditor } from "@/components/assistant/PhotoEditor";
 import type { Attachment } from "@/lib/attachments";
 import { ago } from "@/lib/format";
-import { rise } from "@/theme/motion";
+import { glide, rise } from "@/theme/motion";
 
 const STATUS: Record<Run["status"], { label: string; tone: "accent" | "success" | "warn" | "danger" | "default" }> = {
   running: { label: "Working", tone: "accent" },
@@ -421,6 +422,64 @@ function Blocked() {
 }
 
 // ---------------- one conversation ----------------
+type EventsAnswer = { run: Run; events: OpEvent[]; last: number; first?: number; more?: boolean };
+
+// what you're reading in a scrolled list: the first message showing at the top (not a time, not the
+// "earlier" row) and where it is in the view; and the distance from the bottom, should it be gone
+type Anchor = { el: Element | null; top: number; bottom: number };
+function anchorOf(el: HTMLElement): Anchor {
+  const list = el.firstElementChild;
+  const top = el.getBoundingClientRect().top;
+  const bottom = el.scrollHeight - el.scrollTop;
+  for (const child of list ? Array.from(list.children) : []) {
+    if (child.matches('[data-testid="time-mark"], [data-testid="earlier"], [aria-label="Reading earlier messages"]')) continue;
+    const r = child.getBoundingClientRect();
+    if (r.bottom > top) return { el: child, top: r.top - top, bottom };
+  }
+  return { el: null, top: 0, bottom };
+}
+function holdAnchor(el: HTMLElement, a: Anchor) {
+  if (a.el && a.el.isConnected) el.scrollTop += a.el.getBoundingClientRect().top - el.getBoundingClientRect().top - a.top;
+  else el.scrollTop = el.scrollHeight - a.bottom;
+}
+
+// a message that was already there (the chat opening, or read back above): it's simply there, with
+// no entrance; what arrives while you watch rises in
+function Arrive({ still, children }: { still: boolean; children: ReactNode }) {
+  return <AnimatePresence initial={!still}>{children}</AnimatePresence>;
+}
+
+// one message, step or note of a conversation
+function TimelineItem({ it, runId }: { it: OpItem; runId: number }) {
+  if (it.kind === "user")
+    return (
+      <motion.div {...rise()} className="flex max-w-[80%] flex-col items-end gap-1.5 self-end" data-user-message>
+        {it.images.length > 0 && <SentPhotos runId={runId} ids={it.images} />}
+        {it.files?.length > 0 && <SentFiles runId={runId} files={it.files} />}
+        {(it.text || it.whileWorking) && (
+          <div className="selectable rounded-[16px] rounded-br-[6px] accent-grad px-4 py-2.5 text-[14px] text-on-accent shadow-[var(--shadow-glow)]">
+            {it.text && <div className="whitespace-pre-wrap [overflow-wrap:anywhere]">{it.text}</div>}
+            {it.whileWorking && <div className="mt-1 text-[11.5px] opacity-75">Sent while it was working</div>}
+          </div>
+        )}
+      </motion.div>
+    );
+  if (it.kind === "say")
+    return (
+      <motion.p initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={glide} className="selectable px-1 text-[13.5px] text-text2">
+        {it.text}
+      </motion.p>
+    );
+  if (it.kind === "reply") return <Reply text={it.text} />;
+  if (it.kind === "error") return <p className="px-1 text-[13.5px] text-danger">{it.text}</p>;
+  if (it.kind === "stopped") return <p className="self-center text-[12px] text-text3">Stopped</p>;
+  if (it.kind === "compacted") return <CompactedNote item={it} />;
+  if (it.kind === "claude_report") return <ClaudeReportCard report={it} />;
+  if (READ_TOOLS.includes(it.tool)) return <LookedUp step={it} />;
+  if (it.tool === "propose_changes" && it.proposal) return <ProposalCard runId={runId} step={it} />;
+  return <StepCard step={it} />;
+}
+
 function Conversation({ runId }: { runId: number }) {
   const q = useQuery();
   const readAloud = useSettings((s) => s.readAloud);
@@ -440,6 +499,10 @@ function Conversation({ runId }: { runId: number }) {
   const [renaming, setRenaming] = useState(false);
   const [name, setName] = useState("");
   const [atEnd, setAtEnd] = useState(true);
+  // a long chat opens on its newest page; the pages before it are read as you scroll up
+  const [earlier, setEarlier] = useState({ first: 0, more: false, loading: false, failed: false });
+  const [liveFrom, setLiveFrom] = useState(Number.MAX_SAFE_INTEGER); // events after it arrived while you watched
+  const [newBelow, setNewBelow] = useState(0); // messages that came while you were further up
   const since = useRef(q.get("spoken") === "1" ? 0 : -1); // read answers that come after you wrote, not old ones
   const spoken = useRef(new Set<number>());
   const scroller = useRef<HTMLDivElement>(null);
@@ -448,12 +511,24 @@ function Conversation({ runId }: { runId: number }) {
   useEffect(() => {
     let alive = true;
     (async () => {
-      let after = 0;
+      let after = -1; // not opened yet: first its newest page (a server from before pages answers from the start)
       let known = ""; // the status it last saw: the server answers at once when it has moved on
       while (alive) {
         try {
-          const r = await api<{ run: Run; events: OpEvent[]; last: number }>("GET", `/operator/runs/${runId}/events?after=${after}&wait=20&include_children=1&known=${known}`, undefined, { timeoutMs: 30000 });
+          const opening = after < 0;
+          const path = opening ? `/operator/runs/${runId}/events?tail=1&include_children=1` : `/operator/runs/${runId}/events?after=${after}&wait=20&include_children=1&known=${known}`;
+          const r = await api<EventsAnswer>("GET", path, undefined, { timeoutMs: 30000 });
           if (!alive) break;
+          if (opening) {
+            known = r.run.status;
+            setRun(r.run);
+            setError("");
+            setEvents(r.events);
+            setEarlier({ first: Number(r.first) || 0, more: r.more === true, loading: false, failed: false });
+            setLiveFrom(r.events.length ? r.events[r.events.length - 1].id : 0);
+            after = r.events.length ? r.last : 0;
+            continue;
+          }
           // its status moved (it finished, or a report woke it): the chat list follows
           if (known && known !== r.run.status) void useOperator.getState().loadRuns();
           known = r.run.status;
@@ -478,16 +553,72 @@ function Conversation({ runId }: { runId: number }) {
   }, [runId]);
 
   const items = useMemo(() => buildTimeline(events, runId), [events, runId]);
+  const times = useMemo(() => timeMarks(items), [items]);
 
-  // keep the newest in view while you're at the bottom
+  // keep the newest in view while you're at the bottom: at once when the chat opens, smoothly after
+  const settled = useRef(false);
   useEffect(() => {
     const el = scroller.current;
-    if (el && atEnd) el.scrollTo({ top: el.scrollHeight, behavior: events.length > 1 ? "smooth" : "auto" });
-  }, [items, atEnd, events.length]);
+    if (!el || !atEnd) return;
+    el.scrollTo({ top: el.scrollHeight, behavior: settled.current ? "smooth" : "auto" });
+    if (items.length) settled.current = true;
+  }, [items, atEnd]);
+  // you leave the end only by scrolling up yourself: a scroll on its way down (smoothly to the end,
+  // or keeping your place above) never counts, so a message landing while it moves is followed
+  const lastTop = useRef(0);
   const onScroll = () => {
     const el = scroller.current;
-    if (el) setAtEnd(el.scrollHeight - el.scrollTop - el.clientHeight < 80);
+    if (!el) return;
+    const up = el.scrollTop < lastTop.current - 2;
+    lastTop.current = el.scrollTop;
+    if (el.scrollHeight - el.scrollTop - el.clientHeight < 80) {
+      if (!atEnd) setAtEnd(true);
+      if (newBelow) setNewBelow(0);
+    } else if (up && atEnd) setAtEnd(false);
+    if (el.scrollTop < 480) void loadEarlier();
   };
+  // read back the page before what's shown; what you're reading stays where it is: the message at
+  // the top of the view is put back where it was, before the page paints. (Keeping the distance
+  // from the bottom instead counted anything that grew below meanwhile, a summary opening or a
+  // reply arriving, and moved you by that much.)
+  const reading_ = useRef(false);
+  const keep = useRef<Anchor | null>(null);
+  const loadEarlier = async (again = false) => {
+    if (reading_.current || !earlier.more || (earlier.failed && !again)) return;
+    reading_.current = true;
+    setEarlier((e) => ({ ...e, loading: true, failed: false }));
+    try {
+      const r = await api<EventsAnswer>("GET", `/operator/runs/${runId}/events?before=${earlier.first}&include_children=1`, undefined, { timeoutMs: 30000 });
+      const el = scroller.current;
+      if (el) keep.current = anchorOf(el);
+      setEvents((prev) => withOlder(r.events, prev));
+      setEarlier({ first: Number(r.first) || 0, more: !!r.more, loading: false, failed: false });
+    } catch {
+      setEarlier((e) => ({ ...e, loading: false, failed: true }));
+    } finally {
+      reading_.current = false;
+    }
+  };
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    if (el && keep.current) {
+      holdAnchor(el, keep.current);
+      lastTop.current = el.scrollTop;
+      keep.current = null;
+    }
+  }, [events]);
+  // too little to scroll yet: read back until there is (or there's nothing older)
+  useEffect(() => {
+    const el = scroller.current;
+    if (el && items.length && earlier.more && !earlier.loading && el.scrollHeight <= el.clientHeight + 200) void loadEarlier();
+  });
+  // a message that comes while you're further up: counted on the way-back button, not scrolled to
+  const lastId = items.length ? items[items.length - 1].id : 0;
+  const seenLast = useRef(0);
+  useEffect(() => {
+    if (lastId > seenLast.current && seenLast.current && lastId > liveFrom && !atEnd) setNewBelow((n) => n + 1);
+    seenLast.current = Math.max(seenLast.current, lastId);
+  }, [lastId, liveFrom, atEnd]);
 
   // read new answers aloud: line by line as the server reads them while they're written ("speech"
   // events), or the whole reply once it's in
@@ -683,28 +814,33 @@ function Conversation({ runId }: { runId: number }) {
                 <Skeleton className="h-16 w-[70%] rounded-[14px]" />
               </>
             )}
+            {earlier.loading ? (
+              <div className="flex flex-col gap-3" aria-label="Reading earlier messages">
+                <Skeleton className="h-16 rounded-[14px]" />
+                <Skeleton className="ml-auto h-11 w-[45%] rounded-[16px]" />
+              </div>
+            ) : earlier.more ? (
+              <button
+                type="button"
+                onClick={() => void loadEarlier(true)}
+                className={clsx("flex items-center gap-1.5 self-center rounded-full px-3.5 py-1.5 text-[12.5px] glass hairline transition-colors hover:text-text", earlier.failed ? "text-warn" : "text-text2")}
+                data-testid="earlier"
+              >
+                <ChevronUp size={13} /> {earlier.failed ? "Couldn't read earlier messages. Try again" : "Earlier messages"}
+              </button>
+            ) : null}
             {items.map((it) => {
-              if (it.kind === "user")
-                return (
-                  <motion.div key={it.id} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} className="flex max-w-[80%] flex-col items-end gap-1.5 self-end" data-user-message>
-                    {it.images.length > 0 && <SentPhotos runId={runId} ids={it.images} />}
-                    {it.files?.length > 0 && <SentFiles runId={runId} files={it.files} />}
-                    {(it.text || it.whileWorking) && (
-                      <div className="selectable rounded-[16px] rounded-br-[6px] accent-grad px-4 py-2.5 text-[14px] text-on-accent shadow-[var(--shadow-glow)]">
-                        {it.text && <div className="whitespace-pre-wrap [overflow-wrap:anywhere]">{it.text}</div>}
-                        {it.whileWorking && <div className="mt-1 text-[11.5px] opacity-75">Sent while it was working</div>}
-                      </div>
-                    )}
-                  </motion.div>
-                );
-              if (it.kind === "say") return <p key={it.id} className="selectable px-1 text-[13.5px] text-text2">{it.text}</p>;
-              if (it.kind === "reply") return <Reply key={it.id} text={it.text} />;
-              if (it.kind === "error") return <p key={it.id} className="px-1 text-[13.5px] text-danger">{it.text}</p>;
-              if (it.kind === "stopped") return <p key={it.id} className="self-center text-[12px] text-text3">Stopped</p>;
-              if (it.kind === "claude_report") return <ClaudeReportCard key={it.id} report={it} />;
-              if (READ_TOOLS.includes(it.tool)) return <LookedUp key={it.id} step={it} />;
-              if (it.tool === "propose_changes" && it.proposal) return <ProposalCard key={it.id} runId={runId} step={it} />;
-              return <StepCard key={it.id} step={it} />;
+              const mark = times.get(it.id);
+              return (
+                <Arrive key={it.id} still={it.id <= liveFrom}>
+                  {mark && (
+                    <p key="time" className="self-center pt-1.5 text-[11.5px] text-text3" data-testid="time-mark">
+                      {mark}
+                    </p>
+                  )}
+                  <TimelineItem key="it" it={it} runId={runId} />
+                </Arrive>
+              );
             })}
             {run && live(run.status) && !pendingHere && (
               <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="flex items-center gap-3 px-1">
@@ -715,20 +851,30 @@ function Conversation({ runId }: { runId: number }) {
             {error && <p className="self-center text-[12px] text-warn">{error}</p>}
           </div>
         </div>
-        <AnimatePresence>
-          {!atEnd && (
-            <motion.button
-              initial={{ opacity: 0, y: 8 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: 8 }}
-              type="button"
-              onClick={() => (setAtEnd(true), scroller.current?.scrollTo({ top: scroller.current.scrollHeight, behavior: "smooth" }))}
-              className="absolute bottom-4 left-1/2 flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-line bg-surface px-3 py-1.5 text-[12px] shadow-[var(--shadow-pop)]"
-            >
-              <ArrowDown size={13} /> Latest
-            </motion.button>
-          )}
-        </AnimatePresence>
+        {/* further up the chat: the way back to the end, with what came meanwhile (centred by its row:
+            the rise animation writes its own transform) */}
+        <div className="pointer-events-none absolute inset-x-0 bottom-4 flex justify-center">
+          <AnimatePresence>
+            {!atEnd && (
+              <motion.button
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: 8 }}
+                transition={glide}
+                type="button"
+                onClick={() => (setAtEnd(true), setNewBelow(0), scroller.current?.scrollTo({ top: scroller.current.scrollHeight, behavior: "smooth" }))}
+                aria-label={newBelow ? `${newBelow} new. Go to the latest` : "Go to the latest"}
+                className={clsx(
+                  "pointer-events-auto flex items-center gap-1.5 rounded-full border bg-surface px-3 py-1.5 text-[12px]",
+                  newBelow ? "border-accent text-accent-text shadow-[var(--shadow-glow)]" : "border-line shadow-[var(--shadow-pop)]",
+                )}
+                data-testid="latest"
+              >
+                <ArrowDown size={13} /> {newBelow ? `${newBelow} new` : "Latest"}
+              </motion.button>
+            )}
+          </AnimatePresence>
+        </div>
       </div>
 
       <div className="border-t border-line px-8 pb-5 pt-3">

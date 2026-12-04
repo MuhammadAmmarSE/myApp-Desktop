@@ -83,6 +83,20 @@ main process (Node)                       screens (Chromium, sandboxed)
   assistant sends them work by name; a sent step has Open in Claude, which opens the session in
   your browser through the main process (`bridge.app.openExternal`). Claude's answer and anything
   it asks you to approve are in the session, not here.
+- **A long chat opens at its end** (`pages/Assistant.tsx`, `Conversation`): its newest page
+  first (`/runs/:id/events?tail=1`: the last three of your messages and everything after), then
+  followed with `after` as before. Scrolled near the top, the page before it comes in above
+  (`?before=<first>`, put in front with core's `withOlder`) and what you're reading stays where
+  it is: the message at the top of the view is put back where it was, in a layout effect, before
+  the page paints (`anchorOf` / `holdAnchor`). Keeping the distance from the bottom instead
+  counted anything that grew below meanwhile, a summary opening or a reply arriving. A page too short to scroll reads back by itself; one that can't be read offers to
+  try again. A server from before pages answers the tail from the start, and the chat reads on.
+  At the end it follows what comes; you leave the end only by scrolling up yourself. Further up,
+  the way back counts what came meanwhile ("2 new"). What was there when it opened, or is read
+  back, is simply there (`Arrive`: `AnimatePresence initial={false}`); what arrives while you
+  watch rises in. The time shows between messages where the chat pauses (core's `timeMarks`).
+  When the server keeps a long chat short for the AI (a `compacted` event), a quiet line says so
+  and opens to the summary it works from (`components/assistant/Compacted.tsx`).
 - **Claude reports back** (`components/assistant/ClaudeReport.tsx`): when the server's status
   lists `claude_reports` (it has `REDLINE_PUBLIC_URL`), each message asks Claude to post a short
   status when it finishes or needs you. The report is an event in the chat that sent the work
@@ -108,7 +122,8 @@ main process (Node)                       screens (Chromium, sandboxed)
   (`components/assistant/Proposal.tsx`). Save runs `lib/proposals.ts`: cleaned again against this
   computer's records (core's `cleanChange`), saved through `store/records.ts`, Undo in the toast.
   What you decided goes to `/operator/runs/:id/proposals/:callId` and is kept in the records
-  store's `meta` until the server has it, so a card can't be saved twice.
+  store's `meta` until the server has it, so a card can't be saved twice; then in memory until the
+  chat hears back, so the card never goes back to asking in between.
 
 ## Look and motion
 
