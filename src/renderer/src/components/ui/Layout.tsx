@@ -47,7 +47,8 @@ export const Card = forwardRef<HTMLDivElement, HTMLAttributes<HTMLDivElement> & 
         "rounded-[16px] border border-line shadow-[var(--shadow-card)]",
         strong ? "glass-strong" : "glass",
         pad && "p-5",
-        interactive && "transition-[border-color,box-shadow,transform] duration-200 hover:border-[color-mix(in_srgb,var(--c-text3)_55%,var(--c-line))] hover:shadow-[0_8px_24px_-12px_rgb(0_0_0/0.5)]",
+        // a card you can click lifts a little under the pointer and sinks a touch when pressed
+        interactive && "press hover:-translate-y-px hover:border-[color-mix(in_srgb,var(--c-text3)_55%,var(--c-line))] hover:shadow-[0_8px_24px_-12px_rgb(0_0_0/0.5)] [--sink:0.985]",
         className,
       )}
       {...rest}

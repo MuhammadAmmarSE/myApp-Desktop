@@ -35,6 +35,7 @@ import {
   type Relation,
   type Repeat,
   type ThingData,
+  suggestCategory,
 } from "@myapp/core";
 import { DatePicker, Drawer, Field, Input, NumberInput, Segmented, Select, Switch, Textarea, TimeField, toast, Chip, Button, IconButton } from "@/components/ui";
 import { useRecords, useList } from "@/store/records";
@@ -50,6 +51,7 @@ import { ChipRow, Form, FormFooter, RemindChips, Row2, TagsInput } from "./kit";
 import { ClientForm, DomainForm, ProjectForm, ServerForm, WorkLogForm } from "./WorkEditors";
 import { InterestForm, MediaForm, PracticeForm, WishForm, WordForm } from "./InterestEditors";
 import { PurchaseForm } from "./Purchase";
+import { CategoryPicker } from "./CategoryPicker";
 import { JoinPurchaseForm } from "./JoinPurchase";
 import { OwedForm, OwedStepForm } from "./OwedEditors";
 import { PotForm, PotMoveForm, PotPicker, SplitEditor, splitAsNumbers, splitFromNumbers, splitOverNumbers } from "./PotEditors";
@@ -450,18 +452,21 @@ function MoneyForm({ rec, preset, close }: FormProps<"money">) {
   const value = Number(amount) || 0;
   const potsHere = !fundId && pots.rows.length > 0;
   const hasRules = pots.rows.some((r) => !!r.pot.data.rule);
-  const suggested = useMemo(() => (potsHere && type === "expense" && !rec ? suggestedPot(note, category) : null), [potsHere, type, note, category, rec]);
+  // nothing picked yet: the category this note had before ("petrol" → Fuel), filled in for you
+  const guess = useMemo(() => (!category ? suggestCategory(listMoney, note, type, cats) : null), [category, listMoney, note, type, cats]);
+  const catShown = category || guess || "";
+  const suggested = useMemo(() => (potsHere && type === "expense" && !rec ? suggestedPot(note, catShown) : null), [potsHere, type, note, catShown, rec]);
   const potShown = potTouched ? potId : type === "expense" ? suggested : null;
   const auto = useMemo(() => (!splitTouched && type === "income" && hasRules && value > 0 ? splitAsNumbers(autoSplit(value, rec?.id)) : null), [splitTouched, type, hasRules, value, rec?.id]);
   const splitShown = auto || split;
   const splitRows = useMemo(() => pots.rows.concat(pots.away.filter((r) => splitShown[r.pot.id])), [pots, splitShown]);
   const tooMuch = type === "income" && potsHere && splitOverNumbers(splitRows, splitShown, value);
-  const ok = !!amount && amount > 0 && !!category && !tooMuch;
-  const why = !amount || amount <= 0 ? "Type an amount" : !category ? "Pick a category" : tooMuch ? "The pots get more than came in" : "";
+  const ok = !!amount && amount > 0 && !!catShown && !tooMuch;
+  const why = !amount || amount <= 0 ? "Type an amount" : !catShown ? "Pick a category" : tooMuch ? "The pots get more than came in" : "";
   const save = () => {
     if (!ok) return;
     const total = Math.round(amount! * 100) / 100;
-    const data: MoneyData = { type, amount: total, currency: cur, category, note: note.trim() || undefined, date, account, recurring: monthly && !fundId ? "monthly" : null };
+    const data: MoneyData = { type, amount: total, currency: cur, category: catShown, note: note.trim() || undefined, date, account, recurring: monthly && !fundId ? "monthly" : null };
     if (!fundId) {
       // an edit clears what no longer applies (spending isn't split; income doesn't come out of a pot)
       data.pot_id = type === "expense" && potShown && pots.byId.has(potShown) ? potShown : undefined;
@@ -515,18 +520,11 @@ function MoneyForm({ rec, preset, close }: FormProps<"money">) {
       <div className="relative">
         <NumberInput size="lg" value={amount} onChange={setAmount} placeholder="0" autoFocus aria-label="Amount" className="!text-[22px] font-display font-semibold tnum" boxClassName="!h-14" right={<span className="pointer-events-none mr-4 text-[13px] font-medium text-text3">{cur}</span>} />
       </div>
-      <Field label="Category">
-        <div className="flex flex-wrap gap-1.5">
-          {cats.map((c) => (
-            <Chip key={c} active={category === c} onClick={() => setCategory(c)}>
-              {c}
-            </Chip>
-          ))}
-        </div>
-      </Field>
+      {/* what it was for first: the category then fills itself in when you've had it before */}
       <Field label={fund ? "What you bought" : "What for"}>
         <Input value={note} onChange={setNote} placeholder={fund ? "e.g. Rice and oil" : "Optional"} />
       </Field>
+      <CategoryPicker type={type} cats={cats} value={catShown} guessed={!category && !!guess} onChange={setCategory} />
       {showTogether && (
         <Field label={together.length > 1 ? `Bought together · ${together.length}` : "Bought together · the last one"} hint="One price for all of them. Not bought puts one back on its list; delete removes it. What you paid stays for the rest.">
           <ul className="divide-y divide-line rounded-[12px] bg-surface2 px-3 hairline" data-testid="bought-together">

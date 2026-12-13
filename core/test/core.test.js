@@ -646,6 +646,9 @@ ok("pots: give money jobs, spend from them, move between them", () => {
   const S = c.potSummary(pots[2], pots, money, opts);
   assert.deepStrictEqual([S.balance, S.opening, S.movedIn], [35000, 20000, 15000]);
   assert.strictEqual(c.potStanding(pots[2], S, "PKR"), "15% of Rs 240,000 saved · Rs 34,167 a month to reach it by April 2027");
+  // near the goal, what's left to go comes first (goal gradient)
+  assert.strictEqual(c.potStanding(pots[2], Object.assign({}, S, { balance: 200000, progress: 200000 / 240000, perMonth: 8000 }), "PKR"), "Almost there: Rs 40,000 to go · 83% saved · Rs 8,000 a month to reach it by April 2027");
+  assert.strictEqual(c.potStanding(pots[1], Object.assign({}, L, { owed: 100000, balance: 0 }), "PKR"), "Nearly paid off: Rs 100,000 to go");
   // where November's money went; it adds up to the month's overall total
   const j = c.monthJobs(money, pots, "2026-11", "PKR");
   assert.deepStrictEqual(j.jobs, [{ pot_id: "pP", amount: 100000 }, { pot_id: "pL", amount: 100000 }, { pot_id: "pS", amount: 5000 }]);
@@ -1342,5 +1345,27 @@ ok("memories: the ones that matter to what's asked first, then the newest", () =
   assert.deepStrictEqual(c.rankMemories(list, { query: "what about work", today: "2026-11-28" }, 1).map((x) => x.id), ["m4"], "its topic named");
   assert.deepStrictEqual(c.rankMemories(list, { today: "2027-01-01" }, 4).map((x) => x.id), ["m1", "m4", "m3", "m2"], "nothing asked: newest first");
   assert.deepStrictEqual(c.rankMemories(list, { today: "2026-11-28" }, 1).map((x) => x.id), ["m4"], "said lately counts a little");
+});
+ok("to-dos: the order you dragged them into, within a day; new ones after; dates still first", () => {
+  const t = (id, due, rank, extra = {}) => ({ id, kind: "todo", created_at: Number(id.replace(/\D/g, "")) || 0, updated_at: 0, deleted: false, data: Object.assign({ title: id, done: false, due, rank }, extra) });
+  const list = [t("a1", "2026-12-14", null, { priority: "high" }), t("b2", "2026-12-14", 2048), t("c3", "2026-12-14", 1024), t("d4", "2026-12-13", null), t("e5", null, 1024), t("f6", null, null, { time: "08:00" })];
+  assert.deepStrictEqual(list.slice().sort(c.sortTodos).map((x) => x.id), ["d4", "c3", "b2", "a1", "e5", "f6"]);
+  // dragged into a new order: only the ones whose place changed are saved, spaced out
+  const today = [list[2], list[0], list[1]];
+  assert.deepStrictEqual(c.reorderRanks(today), [{ id: "a1", rank: 2048 }, { id: "b2", rank: 3072 }]);
+  assert.deepStrictEqual(c.reorderRanks([list[2]]), []);
+});
+
+ok("money: categories you use most come first; a note fills in its category", () => {
+  const m = (note, category, date, type = "expense") => ({ id: note + date, kind: "money", created_at: 0, updated_at: 0, deleted: false, data: { type, amount: 100, currency: "PKR", category, note, date, account: "cash" } });
+  const money = [m("petrol full tank", "Fuel", "2026-12-01"), m("petrol", "Fuel", "2026-12-05"), m("milk", "Groceries", "2026-12-06"), m("old thing", "Travel", "2026-01-01"), m("salary", "Salary", "2026-12-01", "income")];
+  const ranked = c.rankCategories(money, "expense", "2026-12-10", c.EXPENSE_CATEGORIES);
+  assert.deepStrictEqual(ranked.slice(0, 2), ["Fuel", "Groceries"]);
+  assert.strictEqual(ranked.length, c.EXPENSE_CATEGORIES.length);
+  assert.ok(ranked.indexOf("Travel") > ranked.indexOf("Groceries"), "used long ago counts for nothing");
+  assert.strictEqual(c.suggestCategory(money, "Petrol", "expense", c.EXPENSE_CATEGORIES), "Fuel", "the same note");
+  assert.strictEqual(c.suggestCategory(money, "petrol 3000 on the way", "expense", c.EXPENSE_CATEGORIES), "Fuel", "the same first word");
+  assert.strictEqual(c.suggestCategory(money, "a gift", "expense", c.EXPENSE_CATEGORIES), null, "a short first word guesses nothing");
+  assert.strictEqual(c.suggestCategory(money, "salary", "expense", c.EXPENSE_CATEGORIES), null, "only the same kind");
 });
 console.log(`core: ${n} checks passed`);

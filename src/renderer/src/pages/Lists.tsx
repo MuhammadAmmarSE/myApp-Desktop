@@ -18,7 +18,7 @@ import { unbuyAll, unbuyOne } from "@/lib/purchase";
 import { useNow } from "@/lib/clock";
 import { bridge } from "@/lib/bridge";
 import { ago, money, plural } from "@/lib/format";
-import { rise } from "@/theme/motion";
+import { rise, opens } from "@/theme/motion";
 
 type Col = "today" | "online" | "later";
 const COLS: { id: Col; title: string; icon: LucideIcon; hint: string; placeholder: string }[] = [
@@ -216,7 +216,7 @@ export default function Lists() {
               )}
               <AnimatePresence initial={false}>
                 {showBought && (
-                  <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }} className="overflow-hidden">
+                  <motion.div {...opens} className="overflow-hidden">
                     <div className="-mx-2 grid grid-cols-1 md:grid-cols-2">
                       {bought.map((b) => {
                         const m = b.data.money_id ? live.get(b.data.money_id) : undefined;

@@ -66,7 +66,7 @@ import { useGpu } from "@/lib/effects";
 import { exportAll, importRecords, readBackup } from "@/lib/exporter";
 import { setQuery, useQuery } from "@/lib/router";
 import { ago, plural } from "@/lib/format";
-import { rise } from "@/theme/motion";
+import { rise, opens } from "@/theme/motion";
 
 type SectionId = "appearance" | "you" | "reminders" | "startup" | "assistant" | "nudges" | "memory" | "account" | "data" | "about";
 const SECTIONS: { id: SectionId; label: string; icon: LucideIcon }[] = [
@@ -305,7 +305,7 @@ function Reminders() {
         </Row>
         <AnimatePresence initial={false}>
           {prefs.quietHours && (
-            <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }} className="overflow-hidden">
+            <motion.div {...opens} className="overflow-hidden">
               <div className="grid grid-cols-2 gap-3 py-3">
                 <Field label="From">
                   <TimeField value={prefs.quietFrom} onChange={(t) => t && void change({ quietFrom: t })} />

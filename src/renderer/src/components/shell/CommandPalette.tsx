@@ -183,7 +183,7 @@ export function CommandPalette() {
     <AnimatePresence>
       {open && (
         <div className="fixed inset-0 z-[140] flex justify-center px-6 pt-[11vh]">
-          <motion.div className="fixed inset-0 bg-black/40 backdrop-blur-[2px]" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.16 }} onMouseDown={close} />
+          <motion.div className="fixed inset-0 bg-[var(--scrim-soft)] backdrop-blur-[2px]" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.16 }} onMouseDown={close} />
           <motion.div
             role="dialog"
             aria-label="Search everything"

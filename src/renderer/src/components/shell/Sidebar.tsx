@@ -50,7 +50,7 @@ export function Sidebar() {
             type="button"
             onClick={() => navigate("/capture")}
             className={clsx(
-              "accent-grad group flex h-9 w-full items-center gap-2 rounded-[11px] text-[13px] font-semibold text-on-accent shadow-[0_1px_0_0_rgb(255_255_255/0.22)_inset,0_8px_22px_-10px_var(--c-glow)] transition-[filter,transform] hover:brightness-110 active:scale-[0.98]",
+              "accent-grad group flex h-9 w-full items-center gap-2 rounded-[11px] text-[13px] font-semibold text-on-accent shadow-[0_1px_0_0_rgb(255_255_255/0.22)_inset,0_8px_22px_-10px_var(--c-glow)] press hover:brightness-110 [--sink:0.96]",
               collapsed ? "justify-center px-0" : "px-3",
             )}
           >

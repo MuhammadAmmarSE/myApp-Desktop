@@ -4,8 +4,9 @@ import { create } from "zustand";
 import { useEffect, useRef } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import clsx from "clsx";
-import { AlertCircle, CheckCircle2, Info, X } from "lucide-react";
+import { AlertCircle, Info, X } from "lucide-react";
 import { ease } from "@/theme/motion";
+import { DrawnCheck } from "./Motion";
 
 type Tone = "default" | "success" | "error" | "info";
 type T = { id: number; text: string; tone: Tone; action?: { label: string; run: () => void }; ms: number };
@@ -39,7 +40,8 @@ function Item({ t }: { t: T }) {
     return stop;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  const Icon = t.tone === "success" ? CheckCircle2 : t.tone === "error" ? AlertCircle : t.tone === "info" ? Info : null;
+  // a success draws its tick (circle, then tick) instead of showing it
+  const Icon = t.tone === "error" ? AlertCircle : t.tone === "info" ? Info : null;
   return (
     <motion.div
       layout
@@ -52,7 +54,8 @@ function Item({ t }: { t: T }) {
       role="status"
       className="pointer-events-auto flex min-w-[260px] max-w-[440px] items-center gap-3 rounded-[13px] border border-line bg-surface2/95 py-2.5 pl-3.5 pr-2 text-[13px] text-text shadow-[var(--shadow-pop)] backdrop-blur-xl"
     >
-      {Icon && <Icon size={17} className={clsx("shrink-0", t.tone === "success" && "text-success", t.tone === "error" && "text-danger", t.tone === "info" && "text-info")} />}
+      {t.tone === "success" && <DrawnCheck size={17} />}
+      {Icon && <Icon size={17} className={clsx("shrink-0", t.tone === "error" && "text-danger", t.tone === "info" && "text-info")} />}
       <span className="flex-1">{t.text}</span>
       {t.action && (
         <button

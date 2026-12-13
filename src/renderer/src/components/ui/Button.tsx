@@ -1,5 +1,6 @@
 // Buttons. Primary is the theme's accent with a soft glow; secondary sits on the surface; ghost is
-// just text until you point at it. Every button answers the press at once (it dips a little).
+// just text until you point at it. Every button answers the press at once: it sinks to 95% and,
+// let go, springs back a touch past its size (the `press` class in styles/app.css).
 import { forwardRef, type ButtonHTMLAttributes, type ReactNode } from "react";
 import clsx from "clsx";
 import type { LucideIcon } from "lucide-react";
@@ -9,7 +10,7 @@ type Variant = "primary" | "secondary" | "ghost" | "danger" | "subtle" | "outlin
 type Size = "xs" | "sm" | "md" | "lg";
 
 const base =
-  "relative inline-flex items-center justify-center gap-2 whitespace-nowrap font-medium select-none transition-[background-color,box-shadow,color,transform,opacity,border-color] duration-150 ease-[var(--ease-standard)] active:scale-[0.97] disabled:pointer-events-none disabled:opacity-45 focus-visible:outline-2";
+  "press relative inline-flex items-center justify-center gap-2 whitespace-nowrap font-medium select-none disabled:pointer-events-none disabled:opacity-45 focus-visible:outline-2";
 
 const variants: Record<Variant, string> = {
   primary: "text-on-accent accent-grad shadow-[0_1px_0_0_rgb(255_255_255/0.22)_inset,0_6px_18px_-8px_var(--c-glow)] hover:brightness-110 hover:shadow-[0_1px_0_0_rgb(255_255_255/0.25)_inset,0_10px_26px_-8px_var(--c-glow)]",
@@ -79,7 +80,7 @@ export const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(functio
       type={type}
       aria-label={label}
       aria-pressed={active}
-      className={clsx(base, variants[variant], dim, "px-0", active && variant === "ghost" && "bg-hover text-text", className)}
+      className={clsx(base, variants[variant], dim, "px-0 [--sink:0.88]", active && variant === "ghost" && "bg-hover text-text", className)}
       {...rest}
     >
       <Icon size={iconSize[size] + 1} strokeWidth={2} />

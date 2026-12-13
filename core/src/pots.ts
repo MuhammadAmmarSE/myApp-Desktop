@@ -228,12 +228,15 @@ export function potStanding(pot: { data: PotData }, s: PotSummary<any>, currency
       const pct = Math.min(100, Math.round((s.progress || 0) * 100));
       if (s.balance >= target) return `Goal reached: ${m(s.balance)} saved`;
       const by = pot.data.target_date && s.perMonth ? ` · ${m(s.perMonth)} a month to reach it by ${monthYearWord(pot.data.target_date)}` : "";
+      // near the goal, what's left is what counts (goal gradient: the closer it looks, the harder you go)
+      if (pct >= 75) return `Almost there: ${m(target - s.balance)} to go · ${pct}% saved${by}`;
       return `${pct}% of ${m(target)} saved${by}`;
     }
     case "debt": {
       const aside = s.balance > 0 ? ` · ${m(s.balance)} set aside` : "";
       if (!target) return `${m(s.paid)} paid${aside}`;
       if (s.owed === 0) return `Paid off: ${m(s.paid)}`;
+      if ((s.owed || 0) <= target / 4) return `Nearly paid off: ${m(s.owed || 0)} to go${aside}`;
       return `${m(s.owed || 0)} still owed of ${m(target)}${aside}`;
     }
   }

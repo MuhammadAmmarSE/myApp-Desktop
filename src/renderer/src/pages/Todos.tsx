@@ -2,12 +2,13 @@
 // the list or a board in the middle. The line at the top reads plain words — "call mum tomorrow
 // 6pm #family !" — and shows what it understood before you press Enter. Choose several rows
 // (Ctrl/⌘ or Shift click) to tick, move or delete them together; drag between board columns to
-// change the day.
+// change the day. Today's and the no-day to-dos can be put in your own order: drag a row by its
+// grip (it lifts, the others make room), or focus the grip and use the arrow keys.
 import { useCallback, useMemo, useRef, useState } from "react";
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence, motion, Reorder, useDragControls } from "motion/react";
 import clsx from "clsx";
-import { AlarmClock, AlertCircle, ArrowUpDown, CalendarClock, CalendarDays, CheckCheck, CheckSquare, Columns3, Hash, Inbox, LayoutList, ListTodo, Plus, Repeat, Sun, Trash2, type LucideIcon } from "lucide-react";
-import { addDays, dayWord, isoDate, sortTodos, time12, type Rec } from "@myapp/core";
+import { AlarmClock, AlertCircle, ArrowUpDown, CalendarClock, CalendarDays, CheckCheck, CheckSquare, Columns3, GripVertical, Hash, Inbox, LayoutList, ListTodo, Plus, Repeat, Sun, Trash2, type LucideIcon } from "lucide-react";
+import { addDays, dayWord, isoDate, reorderRanks, sortTodos, time12, type Rec } from "@myapp/core";
 import { Button, Card, confirmDialog, Empty, IconButton, Kbd, Menu, Segmented, Tag, toast, useContextMenu } from "@/components/ui";
 import { BulkBar } from "@/components/BulkBar";
 import { TodoRow, todoMenu, toggleTodo } from "@/components/rows";
@@ -19,7 +20,7 @@ import { useListNav } from "@/lib/listNav";
 import { setQuery, useQuery } from "@/lib/router";
 import { useNow } from "@/lib/clock";
 import { modKey } from "@/lib/bridge";
-import { rise } from "@/theme/motion";
+import { DRAG_ELASTIC, LIFT, makeRoom, opens, rise } from "@/theme/motion";
 
 type ViewId = "today" | "upcoming" | "anytime" | "late" | "high" | "all" | "done";
 type Sort = "smart" | "due" | "created" | "title";
@@ -311,21 +312,25 @@ export default function Todos() {
                     )}
                   </div>
                   <Card pad={false} className="p-1.5">
-                    <AnimatePresence initial={false}>
-                      {g.items.map((t, i) => (
-                        <TodoRow
-                          key={t.id}
-                          t={t}
-                          today={today}
-                          index={i}
-                          showDate={view !== "upcoming" && g.key !== "today"}
-                          active={nav.active === t.id}
-                          selected={nav.selected.has(t.id)}
-                          onRowClick={onRowClick}
-                          onRowMenu={onRowMenu}
-                        />
-                      ))}
-                    </AnimatePresence>
+                    {sort === "smart" && !tag && (g.key === "today" || g.key === "none") && g.items.length > 1 ? (
+                      <OwnOrder items={g.items} today={today} showDate={view !== "upcoming" && g.key !== "today"} nav={nav} onRowClick={onRowClick} onRowMenu={onRowMenu} />
+                    ) : (
+                      <AnimatePresence initial={false}>
+                        {g.items.map((t, i) => (
+                          <TodoRow
+                            key={t.id}
+                            t={t}
+                            today={today}
+                            index={i}
+                            showDate={view !== "upcoming" && g.key !== "today"}
+                            active={nav.active === t.id}
+                            selected={nav.selected.has(t.id)}
+                            onRowClick={onRowClick}
+                            onRowMenu={onRowMenu}
+                          />
+                        ))}
+                      </AnimatePresence>
+                    )}
                   </Card>
                 </motion.section>
               ))}
@@ -360,6 +365,99 @@ export default function Todos() {
         </Button>
       </BulkBar>
     </div>
+  );
+}
+
+// ---------------- your own order: drag a row by its grip ----------------
+type RowProps = { today: string; showDate: boolean; nav: ReturnType<typeof useListNav<Rec<"todo">>>; onRowClick: (t: Rec<"todo">, e: React.MouseEvent) => void; onRowMenu: (t: Rec<"todo">, e: React.MouseEvent) => void };
+
+// the order is kept here while you drag (each swap moves the others out of the way) and saved as
+// ranks when you let go; ranks only change for the rows whose place changed
+function OwnOrder({ items, ...row }: { items: Rec<"todo">[] } & RowProps) {
+  const ids = items.map((t) => t.id);
+  const sig = ids.join(",");
+  const [order, setOrder] = useState(ids);
+  const [was, setWas] = useState(sig);
+  if (was !== sig) {
+    setWas(sig);
+    setOrder(ids);
+  }
+  const box = useRef<HTMLDivElement>(null);
+  const latest = useRef(order);
+  latest.current = order;
+  const byId = new Map(items.map((t) => [t.id, t]));
+  const save = (next: string[]) => {
+    const ordered = next.map((id) => byId.get(id)).filter((t): t is Rec<"todo"> => !!t);
+    for (const r of reorderRanks(ordered)) useRecords.getState().update<"todo">(r.id, { rank: r.rank });
+  };
+  // the arrow keys on a grip: one place up or down, saved at once
+  const step = (id: string, by: -1 | 1) => {
+    const at = latest.current.indexOf(id);
+    const to = at + by;
+    if (at < 0 || to < 0 || to >= latest.current.length) return;
+    const next = [...latest.current];
+    next.splice(to, 0, ...next.splice(at, 1));
+    setOrder(next);
+    save(next);
+  };
+  return (
+    <Reorder.Group as="div" axis="y" values={order} onReorder={setOrder} ref={box} className="flex flex-col" data-own-order>
+      <AnimatePresence initial={false}>
+        {order.map((id, i) => {
+          const t = byId.get(id);
+          return t ? <OwnRow key={id} t={t} index={i} box={box} onDrop={() => save(latest.current)} onStep={(by) => step(id, by)} {...row} /> : null;
+        })}
+      </AnimatePresence>
+    </Reorder.Group>
+  );
+}
+
+function OwnRow({ t, index, box, onDrop, onStep, today, showDate, nav, onRowClick, onRowMenu }: { t: Rec<"todo">; index: number; box: React.RefObject<HTMLDivElement | null>; onDrop: () => void; onStep: (by: -1 | 1) => void } & RowProps) {
+  const controls = useDragControls();
+  // held: a solid card, so the rows it passes over don't show through it
+  const [held, setHeld] = useState(false);
+  return (
+    <Reorder.Item
+      as="div"
+      value={t.id}
+      dragListener={false}
+      dragControls={controls}
+      dragConstraints={box}
+      dragElastic={DRAG_ELASTIC}
+      whileDrag={{ scale: LIFT, zIndex: 3, boxShadow: "0 14px 34px -14px rgb(0 0 0 / 0.55)" }}
+      transition={makeRoom}
+      onDragStart={() => setHeld(true)}
+      onDragEnd={() => {
+        setHeld(false);
+        onDrop();
+      }}
+      exit={{ opacity: 0, x: -12, transition: { duration: 0.14 } }}
+      className={clsx("group/own relative rounded-[11px]", held && "bg-surface2")}
+      data-own-row={t.id}
+    >
+      <TodoRow t={t} today={today} index={index} showDate={showDate} active={nav.active === t.id} selected={nav.selected.has(t.id)} onRowClick={onRowClick} onRowMenu={onRowMenu} />
+      <button
+        type="button"
+        aria-label={`Move "${t.data.title}": drag, or use the up and down keys`}
+        title="Drag to reorder"
+        onPointerDown={(e) => {
+          e.preventDefault();
+          controls.start(e);
+        }}
+        onClick={(e) => e.stopPropagation()}
+        onKeyDown={(e) => {
+          if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+            e.preventDefault();
+            e.stopPropagation();
+            onStep(e.key === "ArrowUp" ? -1 : 1);
+          }
+        }}
+        className="absolute right-1.5 top-1/2 grid h-7 w-6 -translate-y-1/2 touch-none cursor-grab place-items-center rounded-[7px] text-text3 opacity-0 transition-opacity hover:bg-hover hover:text-text focus-visible:opacity-100 active:cursor-grabbing group-hover/own:opacity-100"
+        data-grip
+      >
+        <GripVertical size={15} />
+      </button>
+    </Reorder.Item>
   );
 }
 
@@ -411,7 +509,7 @@ function QuickAdd({ view, tag, today, inputRef, onAdded }: { view: ViewId; tag: 
       </div>
       <AnimatePresence>
         {parsed && parsed.title && (
-          <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }} className="overflow-hidden">
+          <motion.div {...opens} className="overflow-hidden">
             <div className="flex flex-wrap items-center gap-1.5 px-2 pt-2 text-[12px] text-text2" data-testid="quick-preview">
               <span className="font-medium text-text">{parsed.title}</span>
               {(parsed.due || view === "today" || view === "upcoming") && (

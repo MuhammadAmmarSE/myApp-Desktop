@@ -132,7 +132,40 @@ main process (Node)                       screens (Chromium, sandboxed)
 - Backgrounds: the live Aurora, a 3D wallpaper (two layers that drift with the pointer; drawn by
   `myApp/tools/wallpapers/render.js --desktop`) or plain.
 - Motion is eased (`theme/motion.ts`), never springy; "Calm" in Settings (or the system's
-  reduced motion) takes out what isn't needed.
+  reduced motion) takes out what isn't needed: CSS transitions shrink to a blink and
+  `<MotionConfig reducedMotion>` (in `App.tsx`) keeps motion's fades but drops its slides, scales
+  and rolls.
+- The details that make it feel finished, each a token in `theme/motion.ts`:
+  - **Sink, then spring.** Buttons, chips, checkboxes and clickable cards carry the `press` class
+    (`styles/app.css`): pressed, they dip to `--sink` (95%, smaller for small things) in 90 ms;
+    let go, they come back a touch past their size on a back-out curve (420 ms). The one
+    overshoot allowed, and it's a timed curve, not a spring.
+  - **Roll, don't jump.** `CountUp` / `Rolling` (`components/ui/Motion.tsx`): each digit that
+    changes rolls on a strip of 0–9, 70 ms after the one before; a new digit rolls up from 0. The
+    real number is in the page (copy and screen readers read it); the strips are CSS (`.roll`).
+  - **Lift, then make room.** To-dos for today and those with no day can be dragged by their grip
+    into your own order (`OwnOrder` in `pages/Todos.tsx`, motion's `Reorder`): the row grows to
+    103% with a shadow, the others slide out of its way in 200 ms, and past the ends of the list
+    it moves a third as far (`DRAG_ELASTIC`). The grip's up and down keys do the same. The order
+    is saved as `rank` on each to-do (core's `reorderRanks`, only for rows whose place changed)
+    and core's `sortTodos` reads it, so the phone shows the same order.
+  - **Fast, then slow.** Anything that opens (the Done section, previews, settings that appear,
+    the category list's More) uses `opens`: 350 ms, ease-out.
+  - **Draw the win.** A ticked box pops and draws its tick; with `finish` (to-dos, list items) the
+    tick lands before the row leaves and the change is saved 470 ms later (saved at once if the
+    page closes first). Success toasts draw a circle, then a tick (`DrawnCheck`).
+  - A wrong password gives the sign-in fields a small "no" shake (`useShake`).
+- The UX rules the pages follow:
+  - **Figure-ground.** Behind a dialog the page dims to 70% black (`--scrim`; 45% in the light
+    theme); behind a drawer or the search less (`--scrim-soft`), since the page stays of use.
+  - **Choice overload and Parkinson's law.** A money entry shows the six categories you use most
+    (core's `rankCategories`, last four months) and More for the rest; "What for" comes first, and
+    the category you gave that note before is filled in, saying so (core's `suggestCategory`,
+    `components/forms/CategoryPicker.tsx`).
+  - **Connectedness.** The steps of money with someone ("What happened") are joined by a line
+    through their icons, one story read top to bottom.
+  - **Goal gradient.** A savings pot at 75% or more reads "Almost there", a debt nearly paid
+    "Nearly paid off" (core's `potStanding`).
 - Effects (Settings > Appearance): Full blurs a wallpaper behind the glass and moves it with the
   pointer; Light does neither. Auto is Light when Chromium draws without the graphics card (a
   blocked driver, a remote desktop, a virtual machine; the main process reads it from

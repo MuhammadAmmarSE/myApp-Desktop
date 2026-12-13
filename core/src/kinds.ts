@@ -47,6 +47,7 @@ export interface TodoData {
   priority?: "high" | "normal";
   repeat?: Repeat;
   tags?: string[];
+  rank?: number | null; // where you dragged it within its day (or among those with no date); lower first
 }
 
 // A grocery or shopping list entry. "Buy today" = mode store + today; "Order online" = mode online.

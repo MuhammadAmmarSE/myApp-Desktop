@@ -146,3 +146,29 @@ export function monthDays(month: string) {
     return { date, day: i + 1, weekday: parseDate(date).getDay() };
   });
 }
+
+// Fewer choices up front: the categories you use most (counted over about four months), then the
+// rest in their usual order. Pickers show the first few and keep the others a tap away.
+export function rankCategories(money: Money[], type: "expense" | "income", today: string, all: readonly string[]): string[] {
+  const since = addDays(today, -120);
+  const count = new Map<string, number>();
+  for (const m of money) {
+    if (m.data.type !== type || m.data.date < since || !all.includes(m.data.category)) continue;
+    count.set(m.data.category, (count.get(m.data.category) || 0) + 1);
+  }
+  return all.slice().sort((a, b) => (count.get(b) || 0) - (count.get(a) || 0) || all.indexOf(a) - all.indexOf(b));
+}
+
+// Fill in what's already known: the category you gave the last entry with the same note (or, failing
+// that, the same first word: "petrol" in "petrol 2000" and "petrol full tank"). null when none.
+export function suggestCategory(money: Money[], note: string, type: "expense" | "income", all: readonly string[]): string | null {
+  const n = String(note || "").trim().toLowerCase();
+  if (!n) return null;
+  const word = n.split(/\s+/)[0];
+  const past = money.filter((m) => m.data.type === type && all.includes(m.data.category) && m.data.note).sort((a, b) => b.data.date.localeCompare(a.data.date));
+  const same = past.find((m) => String(m.data.note).trim().toLowerCase() === n);
+  if (same) return same.data.category;
+  if (word.length < 3) return null;
+  const like = past.find((m) => String(m.data.note).trim().toLowerCase().split(/\s+/)[0] === word);
+  return like ? like.data.category : null;
+}

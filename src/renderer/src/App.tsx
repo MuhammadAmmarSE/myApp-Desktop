@@ -1,7 +1,7 @@
 // The app: load what is on this computer, apply the theme, then sign-in or the pages. Commands
 // from the tray, the menu, notifications and Quick capture arrive here.
 import { lazy, Suspense, useEffect, useState, type ComponentType } from "react";
-import { motion } from "motion/react";
+import { MotionConfig, motion } from "motion/react";
 import { actionToRecords, captureRecords, isKind } from "@myapp/core";
 import { talk } from "@/lib/talk";
 import { addMove, useFunds } from "@/lib/funds";
@@ -10,7 +10,7 @@ import { owedStep, useOwed } from "@/lib/owed";
 import { applyChange } from "@/lib/proposals";
 import { savedWord } from "@/lib/capture";
 import type { Command } from "@shared/ipc";
-import { useApplyTheme } from "@/theme";
+import { useApplyTheme, useReduced } from "@/theme";
 import { page as pageMotion } from "@/theme/motion";
 import { bridge } from "@/lib/bridge";
 import { match, navigate, useLocation } from "@/lib/router";
@@ -262,6 +262,7 @@ export function App() {
   const [ready, setReady] = useState(false);
   const { path } = useLocation();
   const quick = path === "/quick";
+  const reduced = useReduced();
 
   useEffect(() => {
     if (window.location.hash.startsWith("#/quick")) return; // Quick capture keeps no records of its own
@@ -288,6 +289,8 @@ export function App() {
     );
   }
   return (
+    // calm motion: things still fade, but nothing slides, grows or rolls
+    <MotionConfig reducedMotion={reduced ? "always" : "never"}>
     <ContextMenuHost>
       <Background />
       <div className="relative z-10 h-full">{!ready || status === "loading" ? <Splash /> : status === "signed-out" ? <SignIn /> : <Shell />}</div>
@@ -295,6 +298,7 @@ export function App() {
       <ToastHost />
       <ConfirmHost />
     </ContextMenuHost>
+    </MotionConfig>
   );
 }
 

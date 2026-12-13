@@ -143,7 +143,11 @@ describe("what rings", () => {
     disk.records = [assistantNudge("ndg_a_0001", "Water the plants", at(28, 15)), assistantNudge("ndg_b_0001", "Pay the rent", at(28, 16))];
     await restart();
     nudgeDone(useRecords.getState().byId["ndg_a_0001"] as any);
+    // "tomorrow" is counted from the clock: pin it to the test's day (it failed once the real
+    // date moved on past the week the test is set in)
+    vi.useFakeTimers({ toFake: ["Date"], now: NOW });
     const undo = nudgeSnooze(useRecords.getState().byId["ndg_b_0001"] as any, "tomorrow");
+    vi.useRealTimers();
     const list = nudgeAlertList(NOW);
     expect(list.map((a) => a.body)).toEqual(["Pay the rent"]);
     expect(list[0].at).toBeGreaterThan(at(29, 7));
