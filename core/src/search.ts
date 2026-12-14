@@ -30,17 +30,38 @@ const wholeWordSomewhere = (s: string, q: string, from: number) => {
   return false;
 };
 
+// A document's text made ready to search: lower case, accents off, split into words. Worked out
+// once per document and kept with it (a WeakMap: it goes when the document goes), so typing in the
+// search box doesn't redo it for every record on every letter. Kept against the text it was made
+// from, so a document whose words change is made ready again.
+type Ready = { rawTitle: string; rawBody: string; rawKeys: string; title: string; body: string; keys: string; tw: string[]; bw: string[] };
+const prepared = new WeakMap<SearchDoc, Ready>();
+function ready(doc: SearchDoc): Ready {
+  const rawTitle = doc.title || "";
+  const rawBody = doc.body || "";
+  const rawKeys = doc.keywords || "";
+  const had = prepared.get(doc);
+  if (had && had.rawTitle === rawTitle && had.rawBody === rawBody && had.rawKeys === rawKeys) return had;
+  const title = normalize(rawTitle);
+  const body = normalize(rawBody);
+  const keys = normalize(rawKeys);
+  const r = { rawTitle, rawBody, rawKeys, title, body, keys, tw: words(title), bw: words(`${body} ${keys}`) };
+  prepared.set(doc, r);
+  return r;
+}
+
 // How well a record matches; 0 = it doesn't. Every word of the query has to be found somewhere
 // (title, body or keywords). The whole query as the title, or the start of it, ranks highest; then
 // words that start title words; then anything inside the body.
 export function scoreDoc(doc: SearchDoc, query: string): number {
   const q = normalize(query);
   if (!q) return 0;
-  const title = normalize(doc.title);
-  const body = normalize(doc.body || "");
-  const keys = normalize(doc.keywords || "");
-  const tw = words(title);
-  const bw = words(`${body} ${keys}`);
+  return scoreReady(ready(doc), q, words(q));
+}
+
+// `q` already normalized, `qw` its words
+function scoreReady(d: Ready, q: string, qw: string[]): number {
+  const { title, body, keys, tw, bw } = d;
   let score = 0;
   const at = title.indexOf(q);
   if (title === q) score += 100;
@@ -51,7 +72,7 @@ export function scoreDoc(doc: SearchDoc, query: string): number {
   else if (at === 0)
     score += 55; // → "Carbon theme"
   else if (at > 0) score += 35;
-  for (const tok of words(q)) {
+  for (const tok of qw) {
     if (tw.some((w) => w === tok)) score += 14;
     else if (tw.some((w) => w.startsWith(tok))) score += 11;
     else if (title.includes(tok)) score += 7;
@@ -66,10 +87,12 @@ export function scoreDoc(doc: SearchDoc, query: string): number {
 }
 
 export function search<T extends SearchDoc>(docs: T[], query: string, limit = 40): SearchHit<T>[] {
-  if (!normalize(query)) return [];
+  const q = normalize(query);
+  if (!q) return [];
+  const qw = words(q);
   const hits: SearchHit<T>[] = [];
   for (const doc of docs) {
-    const score = scoreDoc(doc, query);
+    const score = scoreReady(ready(doc), q, qw);
     if (score > 0) hits.push({ doc, score });
   }
   return hits.sort((a, b) => b.score - a.score || a.doc.title.length - b.doc.title.length).slice(0, limit);

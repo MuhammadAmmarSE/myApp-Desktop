@@ -158,6 +158,13 @@ ok("search: ranks titles over bodies, every word must match", () => {
   ];
   assert.deepStrictEqual(c.search(pages, "car").map((h) => h.doc.id), ["d", "b", "a"], "the word itself beats the start of a longer word; no loose letter matches");
   assert.strictEqual(c.normalize("  Héllo   WORLD "), "hello world");
+  // the same documents searched again (the text made ready once is reused), and one whose words
+  // changed is read as it is now
+  assert.deepStrictEqual(c.search(docs, "milk").map((h) => h.doc.id), ["2", "3"], "again, same answer");
+  docs[1].title = "Buy bread";
+  assert.deepStrictEqual(c.search(docs, "milk").map((h) => h.doc.id), ["3"], "a changed title is read again");
+  assert.deepStrictEqual(c.search(docs, "bread").map((h) => h.doc.id), ["2", "3"]);
+  assert.strictEqual(c.scoreDoc(docs[1], "buy bread"), c.scoreDoc({ ...docs[1] }, "buy bread"), "scoreDoc is the same kept or not");
 });
 ok("format: dates, times and money as the screens show them", () => {
   assert.strictEqual(c.dayWord("2026-11-26", "2026-11-26"), "Today");
