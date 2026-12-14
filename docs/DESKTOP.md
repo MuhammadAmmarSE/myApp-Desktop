@@ -53,7 +53,10 @@ main process (Node)                       screens (Chromium, sandboxed)
 - **The assistant** (`/api/operator/*`) streams a run's events with a long poll. A step that
   needs approval shows in the chat and in a banner on every page; approving calls
   `confirmIdentity()`: Touch ID on a Mac that has it, otherwise your account password, which the
-  server checks (`/auth/confirm`). There is no way to approve without it.
+  server checks (`/auth/confirm`). There is no way to approve without it. The password box
+  (`components/shell/IdentityHost.tsx`) starts empty for each new question before it's drawn,
+  and forgets the password once it's used or closed (it used to keep the last one and clear it a
+  moment after showing, wiping anything typed in that moment).
 - **Files in the assistant** (`lib/attachments.ts`, `components/assistant/Files.tsx`): the
   paperclip picks files through the main process (`bridge.files.pickFiles`: any kind, up to 4,
   10 MB each, 20 MB together; too-big ones are named), and dropping files on the box reads them in
@@ -106,9 +109,18 @@ main process (Node)                       screens (Chromium, sandboxed)
   followed with `after` as before. Scrolled near the top, the page before it comes in above
   (`?before=<first>`, put in front with core's `withOlder`) and what you're reading stays where
   it is: the message at the top of the view is put back where it was, in a layout effect, before
-  the page paints (`anchorOf` / `holdAnchor`). Keeping the distance from the bottom instead
+  the page paints (`anchorOf` / `holdAnchor`). It's held as the reading-back placeholder goes in
+  too (taller than the "Earlier messages" button it replaces), so nothing jumps while it loads. Keeping the distance from the bottom instead
   counted anything that grew below meanwhile, a summary opening or a reply arriving. A page too short to scroll reads back by itself; one that can't be read offers to
-  try again. A server from before pages answers the tail from the start, and the chat reads on.
+  try again. A server from before pages ignores the tail and answers from the start, 500 events
+  at a time: the chat reads the rest quietly (a skeleton meanwhile, nothing drawn or scrolled),
+  opens on the newest page (core `newestPage`, the server's own split) and keeps the older pages
+  to put in front as you scroll up, without asking the server. It used to append each 500 and
+  scroll down to it, so a long chat scrolled through itself page by page as it opened.
+  Every event builds the timeline again, and core `keepSame` keeps each item that didn't change
+  as the same object, so a row (`Row`, memo) is drawn again only when its own item changes: a new
+  message, or scrolling away from the end and back, no longer redraws the whole chat (2,460
+  events: 10 new messages 40 → 15 ms of script, scrolling up and down 287 → 81 ms).
   At the end it follows what comes; you leave the end only by scrolling up yourself. Further up,
   the way back counts what came meanwhile ("2 new"). What was there when it opened, or is read
   back, is simply there (`Arrive`: `AnimatePresence initial={false}`); what arrives while you

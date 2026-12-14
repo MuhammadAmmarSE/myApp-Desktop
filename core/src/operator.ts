@@ -125,6 +125,62 @@ export function withOlder(older: OpEvent[], events: OpEvent[]): OpEvent[] {
   return older.filter((e) => e.id < from).concat(events);
 }
 
+// The server's newest page of a chat: the last PAGE_TURNS of your messages and everything after,
+// at most PAGE_EVENTS events (myapp-backend src/operator/store.js page()). A server from before
+// pages ignores `tail` and answers from the start, a page at a time (500), with no `more`: the
+// apps then read it all quietly and split it here, showing the newest page and keeping the rest to
+// show a page at a time as you scroll up, so a chat never scrolls through itself as it opens.
+export const PAGE_TURNS = 3;
+export const PAGE_EVENTS = 300;
+// an older server's page this full may have more after it
+export const LEGACY_FULL = 200;
+export const isLegacyAnswer = (r: { more?: unknown }): boolean => typeof r.more !== "boolean";
+export function newestPage(events: OpEvent[], conversationId: number): { older: OpEvent[]; page: OpEvent[] } {
+  if (!events.length) return { older: [], page: [] };
+  let start = 0;
+  let turns = 0;
+  for (let i = events.length - 1; i >= 0; i--) {
+    const e = events[i];
+    if (e.run_id === conversationId && e.type === "user" && ++turns === PAGE_TURNS) {
+      start = i;
+      break;
+    }
+  }
+  if (events.length - start > PAGE_EVENTS) start = events.length - PAGE_EVENTS;
+  return { older: events.slice(0, start), page: events.slice(start) };
+}
+
+// What an item says, to tell whether it changed. A step's output can be long (up to 20,000
+// characters, cut from the front): its length and its end say whether it moved.
+function itemSig(it: OpItem): string {
+  if (it.kind !== "step") return JSON.stringify(it);
+  const out = it.output || "";
+  const c = it.claude;
+  const claude = c ? [c.status, c.lines.length, c.lines.map((l) => (l.ask ? l.ask.state : "")).join(","), c.result || "", c.title, c.turns, c.cost, c.minutes].join("|") : "";
+  const ask = it.ask ? [it.ask.state, it.ask.note, it.ask.summary].join("|") : "";
+  return [it.id, it.status, it.summary, out.length, out.slice(-80), it.exitCode, JSON.stringify(it.change), ask, it.proposal ? JSON.stringify(it.proposal) : "", JSON.stringify(it.args), claude].join("\u0001");
+}
+
+// The timeline is built again as each event comes in. This gives it back with every item that
+// hasn't changed replaced by the one shown before (the same object), and the list itself when
+// nothing changed at all, so a screen redraws only the rows that changed (a long chat stays quick).
+export function keepSame(prev: OpItem[], next: OpItem[]): OpItem[] {
+  if (!prev.length) return next;
+  const before = new Map<number, OpItem>();
+  for (const it of prev) before.set(it.id, it);
+  let same = prev.length === next.length;
+  const out = next.map((it, i) => {
+    const old = before.get(it.id);
+    if (old && old.kind === it.kind && itemSig(old) === itemSig(it)) {
+      if (prev[i] !== old) same = false;
+      return old;
+    }
+    same = false;
+    return it;
+  });
+  return same ? prev : out;
+}
+
 export function buildTimeline(events: OpEvent[], conversationId: number): OpItem[] {
   const items: OpItem[] = [];
   const steps = new Map<string, Step>(); // call id -> step

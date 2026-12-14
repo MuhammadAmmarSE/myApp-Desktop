@@ -618,6 +618,51 @@ ok("operator: a long chat summarised, looking back in it, reading a Claude sessi
   assert.deepStrictEqual(c.withOlder([ev(8, "user", { text: "a" }), ev(9, "reply", { text: "A" }), ev(10, "user", { text: "b" })], now).map((e) => e.id), [8, 9, 10, 11]);
   assert.deepStrictEqual(c.withOlder([ev(1, "user", {})], []).map((e) => e.id), [1]);
 });
+ok("chats: an older server's whole chat is split into pages; unchanged messages are kept as they were", () => {
+  let id = 0;
+  const e = (type, data = {}, run = 7) => ({ id: ++id, run_id: run, at: id * 1000, type, data });
+  const chat = (turns, outputs = 3) => {
+    const out = [];
+    for (let t = 1; t <= turns; t++) {
+      out.push(e("user", { text: `turn ${t}` }));
+      out.push(e("tool", { call_id: `c${id}`, tool: "run_command", args: { command: "ls" } }));
+      const call = out[out.length - 1].data.call_id;
+      for (let o = 0; o < outputs; o++) out.push(e("output", { text: `line ${o}\n` }));
+      out.push(e("tool_result", { call_id: call, ok: true, summary: "Done" }));
+      out.push(e("reply", { text: `answer ${t}` }));
+    }
+    return out;
+  };
+  const events = chat(10);
+  const { older, page } = c.newestPage(events, 7);
+  assert.strictEqual(page.filter((x) => x.type === "user").length, c.PAGE_TURNS, "the last few of your messages");
+  assert.strictEqual(page[0].type, "user");
+  assert.deepStrictEqual(older.concat(page), events);
+  const long = chat(2, 400);
+  assert.strictEqual(c.newestPage(long, 7).page.length, c.PAGE_EVENTS, "at most a page of events");
+  assert.deepStrictEqual(c.newestPage([], 7), { older: [], page: [] });
+  // page after page back to the start, each once, in order
+  let rest = c.newestPage(chat(11), 7);
+  let shown = rest.page;
+  while (rest.older.length) {
+    rest = c.newestPage(rest.older, 7);
+    shown = rest.page.concat(shown);
+  }
+  assert.strictEqual(shown.length, 11 * 7);
+  assert.strictEqual(c.isLegacyAnswer({}), true);
+  assert.strictEqual(c.isLegacyAnswer({ more: false }), false);
+  // unchanged items stay the same objects; a step whose output grew is new
+  const a = c.buildTimeline(events, 7);
+  const b = c.keepSame(a, c.buildTimeline(events.concat(e("say", { text: "one more" })), 7));
+  assert.strictEqual(b.length, a.length + 1);
+  assert.ok(a.every((it, i) => b[i] === it), "every earlier item kept");
+  assert.strictEqual(c.keepSame(a, c.buildTimeline(events, 7)), a, "nothing changed: the same list");
+  const running = events.slice(0, -2);
+  const r1 = c.buildTimeline(running, 7);
+  const r2 = c.keepSame(r1, c.buildTimeline(running.concat(e("output", { text: "more\n" })), 7));
+  assert.notStrictEqual(r2[r2.length - 1], r1[r1.length - 1], "a step whose output grew");
+  assert.strictEqual(r2[0], r1[0]);
+});
 ok("pots: give money jobs, spend from them, move between them", () => {
   const today = "2026-11-28";
   const pots = [

@@ -3,11 +3,11 @@
 // archive, search). A chat shows your words, each step as it happens, and its answer; risky steps
 // wait for your fingerprint or password. Write more to carry a task on, or while it works to
 // steer it; Stop ends it.
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import clsx from "clsx";
 import { Archive, ArchiveRestore, ArrowDown, Bot, ChevronUp, CircleAlert, CircleCheck, CircleStop, MessageSquarePlus, MoreHorizontal, Pencil, Search, Server, Settings2, Star, Trash2, Volume2, VolumeX } from "lucide-react";
-import { buildTimeline, spokenAnswer, timeMarks, withOlder, type OpEvent, type OpItem } from "@myapp/core";
+import { buildTimeline, isLegacyAnswer, keepSame, LEGACY_FULL, newestPage, spokenAnswer, timeMarks, withOlder, type OpEvent, type OpItem } from "@myapp/core";
 import { useNudges } from "@/lib/nudges";
 import { NudgeRow } from "@/components/NudgeCard";
 import { decide, decisionsOf, useProposals } from "@/lib/proposals";
@@ -529,6 +529,21 @@ function Arrive({ still, children }: { still: boolean; children: ReactNode }) {
   return <AnimatePresence initial={!still}>{children}</AnimatePresence>;
 }
 
+// one row of the chat: drawn again only when its item (kept the same object while unchanged), its
+// time mark or whether it arrived while you watched changes, not for every new event or scroll
+const Row = memo(function Row({ it, runId, mark, still }: { it: OpItem; runId: number; mark?: string; still: boolean }) {
+  return (
+    <Arrive still={still}>
+      {mark && (
+        <p key="time" className="self-center pt-1.5 text-[11.5px] text-text3" data-testid="time-mark">
+          {mark}
+        </p>
+      )}
+      <TimelineItem key="it" it={it} runId={runId} />
+    </Arrive>
+  );
+});
+
 // one message, step or note of a conversation
 function TimelineItem({ it, runId }: { it: OpItem; runId: number }) {
   if (it.kind === "user")
@@ -584,6 +599,8 @@ function Conversation({ runId }: { runId: number }) {
   const [liveFrom, setLiveFrom] = useState(Number.MAX_SAFE_INTEGER); // events after it arrived while you watched
   const [newBelow, setNewBelow] = useState(0); // messages that came while you were further up
   const since = useRef(q.get("spoken") === "1" ? 0 : -1); // read answers that come after you wrote, not old ones
+  // an older server's chat, read whole as it opened: the pages before what's shown (newest last)
+  const local = useRef<OpEvent[]>([]);
   const spoken = useRef(new Set<number>());
   const scroller = useRef<HTMLDivElement>(null);
 
@@ -612,13 +629,39 @@ function Conversation({ runId }: { runId: number }) {
           const r = await api<EventsAnswer>("GET", path, undefined, { timeoutMs: 30000 });
           if (!alive) break;
           if (opening) {
-            known = r.run.status;
-            keepRun(r.run);
+            let shown = r.events;
+            let last = r.events.length ? r.last : 0;
+            let latest = r;
+            local.current = [];
+            if (isLegacyAnswer(r)) {
+              // a server from before newest pages answered from the start, 500 at a time: read the
+              // rest quietly (nothing drawn or scrolled meanwhile), then show only the newest page
+              // and keep the older ones here, a page at a time as you scroll up
+              let all = r.events;
+              let page = r;
+              while (page.events.length >= LEGACY_FULL) {
+                page = await api<EventsAnswer>("GET", `/operator/runs/${runId}/events?after=${last}&include_children=1`, undefined, { timeoutMs: 30000 });
+                if (!alive) return;
+                if (!page.events.length) break;
+                all = all.concat(page.events);
+                last = page.last;
+              }
+              latest = page;
+              const split = newestPage(all, runId);
+              local.current = split.older;
+              shown = split.page;
+            }
+            known = latest.run.status;
+            keepRun(latest.run);
             setError("");
-            setEvents(r.events);
-            setEarlier({ first: Number(r.first) || 0, more: r.more === true, loading: false, failed: false });
-            setLiveFrom(r.events.length ? r.events[r.events.length - 1].id : 0);
-            after = r.events.length ? r.last : 0;
+            setEvents(shown);
+            setEarlier(
+              isLegacyAnswer(r)
+                ? { first: shown.length ? shown[0].id : 0, more: local.current.length > 0, loading: false, failed: false }
+                : { first: Number(r.first) || 0, more: r.more === true, loading: false, failed: false },
+            );
+            setLiveFrom(shown.length ? shown[shown.length - 1].id : 0);
+            after = last;
             continue;
           }
           // its status moved (it finished, or a report woke it): the chat list follows
@@ -646,7 +689,14 @@ function Conversation({ runId }: { runId: number }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [runId]);
 
-  const items = useMemo(() => buildTimeline(events, runId), [events, runId]);
+  // built again as each event comes in; an item that's the same as before stays the same object,
+  // so its row isn't drawn again (core keepSame)
+  const shownItems = useRef<OpItem[]>([]);
+  const items = useMemo(() => {
+    const next = keepSame(shownItems.current, buildTimeline(events, runId));
+    shownItems.current = next;
+    return next;
+  }, [events, runId]);
   const times = useMemo(() => timeMarks(items), [items]);
 
   // keep the newest in view while you're at the bottom: at once when the chat opens, smoothly after
@@ -680,9 +730,20 @@ function Conversation({ runId }: { runId: number }) {
   const loadEarlier = async (again = false) => {
     if (reading_.current || !earlier.more || (earlier.failed && !again)) return;
     reading_.current = true;
+    // what you're reading, before the placeholder (taller than the button it replaces) goes in
+    // above it: held where it is as the placeholder shows, so nothing jumps while the page loads
+    const now = scroller.current;
+    if (now) keep.current = anchorOf(now);
     setEarlier((e) => ({ ...e, loading: true, failed: false }));
     try {
-      const r = await api<EventsAnswer>("GET", `/operator/runs/${runId}/events?before=${earlier.first}&include_children=1`, undefined, { timeoutMs: 30000 });
+      // an older server's chat: the next page is already here
+      const r: { events: OpEvent[]; first?: number; more?: boolean } = local.current.length
+        ? (() => {
+            const split = newestPage(local.current, runId);
+            local.current = split.older;
+            return { events: split.page, first: split.page.length ? split.page[0].id : 0, more: split.older.length > 0 };
+          })()
+        : await api<EventsAnswer>("GET", `/operator/runs/${runId}/events?before=${earlier.first}&include_children=1`, undefined, { timeoutMs: 30000 });
       const el = scroller.current;
       if (el) keep.current = anchorOf(el);
       setEvents((prev) => withOlder(r.events, prev));
@@ -700,7 +761,7 @@ function Conversation({ runId }: { runId: number }) {
       lastTop.current = el.scrollTop;
       keep.current = null;
     }
-  }, [events]);
+  }, [events, earlier.loading]);
   // too little to scroll yet: read back until there is (or there's nothing older)
   useEffect(() => {
     const el = scroller.current;
@@ -923,19 +984,9 @@ function Conversation({ runId }: { runId: number }) {
                 <ChevronUp size={13} /> {earlier.failed ? "Couldn't read earlier messages. Try again" : "Earlier messages"}
               </button>
             ) : null}
-            {items.map((it) => {
-              const mark = times.get(it.id);
-              return (
-                <Arrive key={it.id} still={it.id <= liveFrom}>
-                  {mark && (
-                    <p key="time" className="self-center pt-1.5 text-[11.5px] text-text3" data-testid="time-mark">
-                      {mark}
-                    </p>
-                  )}
-                  <TimelineItem key="it" it={it} runId={runId} />
-                </Arrive>
-              );
-            })}
+            {items.map((it) => (
+              <Row key={it.id} it={it} runId={runId} mark={times.get(it.id)} still={it.id <= liveFrom} />
+            ))}
             {run && live(run.status) && !pendingHere && (
               <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="flex items-center gap-3 px-1">
                 <Orb size={34} state="thinking" />
