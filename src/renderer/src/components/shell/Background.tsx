@@ -4,7 +4,7 @@ import { useEffect, useRef } from "react";
 import type { Theme } from "@myapp/core";
 import { useSettings } from "@/store/settings";
 import { useTheme } from "@/theme";
-import { useWindowActive } from "@/lib/activity";
+import { useAmbient } from "@/lib/activity";
 import { useLightEffects } from "@/lib/effects";
 
 const files = import.meta.glob("../../assets/wallpapers/*/*.webp", { eager: true, query: "?url", import: "default" }) as Record<string, string>;
@@ -20,7 +20,8 @@ export function Background() {
   const background = useSettings((s) => s.background);
   const motion = useSettings((s) => s.motion);
   const theme = useTheme();
-  const active = useWindowActive();
+  // only while you're using the window, on mains power (lib/activity.ts)
+  const active = useAmbient();
   const light = useLightEffects();
   const front = useRef<HTMLDivElement>(null);
   const back = useRef<HTMLDivElement>(null);
@@ -82,7 +83,9 @@ export function Background() {
 // canvas, 8 times a second (4 with light effects), and stretched to fill it. The drift is so slow
 // that this looks the same as moving it every frame; a full-window CSS blur moving every frame was
 // the most expensive thing the app drew. The glass over it isn't blurred (theme/index.ts), so each
-// repaint is only the canvas. It stops while the window is behind another one, and with calm motion.
+// repaint is only the canvas. It holds still with calm motion, and unless you're using the window
+// on mains power (lib/activity.ts: in front, used in the last minute, not on battery or locked).
+// Its clock only runs while it drifts, so it picks up where it stopped instead of jumping.
 const LIGHTS: { color: (t: Theme) => string; alpha: [dark: number, light: number]; x: number; y: number; w: number; h: number; dx: number; dy: number; grow: number; periods: [number, number, number]; phase: number }[] = [
   { color: (t) => t.colors.accent, alpha: [0.55, 0.32], x: 0.19, y: 0.29, w: 0.73, h: 0.81, dx: 0.11, dy: 0.08, grow: 0.12, periods: [92, 118, 76], phase: 0 },
   { color: (t) => t.colors.accent2, alpha: [0.32, 0.22], x: 0.82, y: 0.19, w: 0.64, h: 0.73, dx: 0.12, dy: 0.09, grow: 0.1, periods: [116, 98, 84], phase: 1.7 },
@@ -97,9 +100,12 @@ const rgb = (hex: string): [number, number, number] => {
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
 };
 
+// seconds of drift so far: it moves only while the Aurora does
+let auroraTime = 0;
+
 function Aurora({ theme, still, light }: { theme: Theme; still: boolean; light: boolean }) {
   const ref = useRef<HTMLCanvasElement>(null);
-  const active = useWindowActive();
+  const active = useAmbient();
   useEffect(() => {
     const cv = ref.current;
     const ctx = cv?.getContext("2d");
@@ -113,7 +119,7 @@ function Aurora({ theme, still, light }: { theme: Theme; still: boolean; light: 
         cv.width = W;
         cv.height = H;
       }
-      const t = performance.now() / 1000;
+      const t = auroraTime;
       ctx.globalCompositeOperation = "source-over";
       ctx.clearRect(0, 0, W, H);
       ctx.globalCompositeOperation = dark ? "screen" : "multiply";
@@ -135,7 +141,15 @@ function Aurora({ theme, still, light }: { theme: Theme; still: boolean; light: 
     };
     paint();
     window.addEventListener("resize", paint);
-    const timer = !still && active ? setInterval(paint, light ? TICK_MS * 2 : TICK_MS) : null;
+    let last = performance.now();
+    const timer = !still && active
+      ? setInterval(() => {
+          const t = performance.now();
+          auroraTime += Math.min(1, (t - last) / 1000);
+          last = t;
+          paint();
+        }, light ? TICK_MS * 2 : TICK_MS)
+      : null;
     return () => {
       if (timer) clearInterval(timer);
       window.removeEventListener("resize", paint);

@@ -53,7 +53,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
 });
 
 export const Spin = ({ size = 15, className }: { size?: number; className?: string }) => (
-  <svg width={size} height={size} viewBox="0 0 24 24" className={clsx("shrink-0 animate-[spin_0.8s_linear_infinite]", className)} aria-hidden>
+  <svg width={size} height={size} viewBox="0 0 24 24" className={clsx("loop shrink-0 animate-[spin_0.8s_linear_infinite]", className)} aria-hidden>
     <circle cx="12" cy="12" r="9.5" fill="none" stroke="currentColor" strokeOpacity="0.22" strokeWidth="2.6" />
     <path d="M21.5 12a9.5 9.5 0 0 0-9.5-9.5" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" />
   </svg>

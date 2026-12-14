@@ -29,7 +29,7 @@ export function Working({ label = "Working", className }: { label?: string; clas
     <span className={clsx("inline-flex items-center gap-2 text-[13px] text-text2", className)} role="status">
       <span className="flex gap-1">
         {[0, 1, 2].map((i) => (
-          <span key={i} className="h-1.5 w-1.5 rounded-full bg-accent" style={{ animation: `dots 1.1s ${i * 0.14}s infinite ease-in-out` }} />
+          <span key={i} className="loop h-1.5 w-1.5 rounded-full bg-accent" style={{ animation: `dots 1.1s ${i * 0.14}s infinite ease-in-out` }} />
         ))}
       </span>
       {label}

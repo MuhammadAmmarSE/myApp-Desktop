@@ -28,6 +28,8 @@ import { rise } from "@/theme/motion";
 type Kind = "all" | "expense" | "income";
 const SPENT = { key: "spent", name: "Spent", color: "var(--viz-1)" };
 const EARNED = { key: "earned", name: "Earned", color: "var(--viz-2)" };
+// the entries table draws this many, then this many more each time you ask
+const ROWS_AT_ONCE = 200;
 
 const notedOn = (w: string) => (/^(today|yesterday|tomorrow)$/i.test(w) ? `Noted ${w.toLowerCase()}` : `Noted on ${w}`);
 
@@ -146,10 +148,17 @@ export default function Money() {
       .filter((r) => inPeriod(r) && (kind === "all" || r.data.type === kind) && (!cat || r.data.category === cat) && words.every((w) => `${r.data.note || ""} ${r.data.category} ${r.data.account || ""} ${r.data.amount}`.toLowerCase().includes(w)))
       .sort((a, b) => (sort === "amount" ? b.data.amount - a.data.amount : b.data.date.localeCompare(a.data.date) || b.created_at - a.created_at));
   }, [all, month, year, view, kind, cat, text, sort]); // eslint-disable-line react-hooks/exhaustive-deps
+  // A year can hold a thousand entries and more: the table draws them a few hundred at a time
+  // (drawing all of them at once took over half a second). The count, the total and the export are
+  // of every one.
+  const listKey = `${view}|${month}|${kind}|${cat}|${text}|${sort}`;
+  const [drawn, setDrawn] = useState({ key: listKey, n: ROWS_AT_ONCE });
+  const limit = drawn.key === listKey ? drawn.n : ROWS_AT_ONCE;
+  const shownRows = useMemo(() => rows.slice(0, limit), [rows, limit]);
   const shownTotal = rows.reduce((n, r) => n + ((r.data.currency || currency) === currency ? (r.data.type === "income" ? r.data.amount : -r.data.amount) : 0), 0);
   const other = rows.some((r) => (r.data.currency || currency) !== currency);
 
-  const nav = useListNav(rows, {
+  const nav = useListNav(shownRows, {
     selector: (id) => `[data-money="${id}"]`,
     onOpen: (r) => edit("money", r),
     onDelete: (l) => remove(l),
@@ -400,7 +409,7 @@ export default function Money() {
                       </thead>
                       <tbody>
                         <AnimatePresence initial={false}>
-                          {rows.map((r) => {
+                          {shownRows.map((r) => {
                             const inc = r.data.type === "income";
                             return (
                               <motion.tr
@@ -457,6 +466,13 @@ export default function Money() {
                         </AnimatePresence>
                       </tbody>
                     </table>
+                    {rows.length > limit && (
+                      <div className="border-t border-line/60 p-2">
+                        <Button size="sm" variant="ghost" block onClick={() => setDrawn({ key: listKey, n: limit + ROWS_AT_ONCE })}>
+                          Show {Math.min(ROWS_AT_ONCE, rows.length - limit)} more ({rows.length - limit} not shown)
+                        </Button>
+                      </div>
+                    )}
                   </div>
                 ) : (
                   <Empty compact icon={Receipt} title={text || cat || kind !== "all" ? "Nothing matches" : "No entries"} body={text || cat || kind !== "all" ? "Change the search or the filters." : "Press N to add one."} />

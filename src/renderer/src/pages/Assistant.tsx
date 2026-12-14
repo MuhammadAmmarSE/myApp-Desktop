@@ -31,6 +31,8 @@ import type { Photo } from "@/lib/images";
 import { PhotoEditor } from "@/components/assistant/PhotoEditor";
 import type { Attachment } from "@/lib/attachments";
 import { ago } from "@/lib/format";
+import { isVisible, useWindowActive, whenVisible } from "@/lib/activity";
+import { lruCache } from "@/lib/lru";
 import { glide, rise } from "@/theme/motion";
 
 const STATUS: Record<Run["status"], { label: string; tone: "accent" | "success" | "warn" | "danger" | "default" }> = {
@@ -53,6 +55,8 @@ const CONNECTIONS = [
 ] as const;
 type Filter = "all" | "starred" | "archived";
 const PAGE = 30;
+const LIST_EVERY_MS = 25000;
+const PHOTO_CACHE = 24;
 
 const imagesOf = (photos: Photo[]) => (photos.length ? photos.map((p) => ({ data: p.data, width: p.width, height: p.height })) : undefined);
 const filesOf = (files: Attachment[]) => (files.length ? files.map((f) => ({ name: f.name, data: f.data })) : undefined);
@@ -60,22 +64,20 @@ const timeoutFor = (photos: Photo[], files: Attachment[]) => (files.length ? 180
 
 export default function Assistant({ params }: { params: Record<string, string> }) {
   const runId = params.id ? parseInt(params.id, 10) : null;
-  const op = useOperator();
+  const availability = useOperator((s) => s.availability);
   usePageKeys((e) => {
     if (e.key.toLowerCase() === "n") return navigate("/assistant"), true;
   });
+  // once as the page opens: whether it can be used and what it's connected to (the chat list reads
+  // the chats, for itself and for the first screen)
   useEffect(() => {
-    void op.loadStatus();
-    void op.loadRuns();
-    const t = setInterval(() => useOperator.getState().loadRuns(), 8000);
-    return () => clearInterval(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    void useOperator.getState().loadStatus();
   }, []);
 
   return (
     <div className="flex h-full" data-testid="assistant">
       <ChatList current={runId} />
-      <main className="min-w-0 flex-1">{op.availability === "unknown" ? <Loading /> : op.availability !== "ready" ? <Blocked /> : runId ? <Conversation key={runId} runId={runId} /> : <Home />}</main>
+      <main className="min-w-0 flex-1">{availability === "unknown" ? <Loading /> : availability !== "ready" ? <Blocked /> : runId ? <Conversation key={runId} runId={runId} /> : <Home />}</main>
     </div>
   );
 }
@@ -102,34 +104,109 @@ function ChatList({ current }: { current: number | null }) {
   const ticket = useRef(0);
   const ctx = useContextMenu();
 
-  const load = async (offset = 0) => {
+  // what's shown, for the checks that run while it's open
+  const shown = useRef<Run[]>([]);
+  shown.current = runs;
+  const key = `${filter}|${q.trim()}`;
+  const keyNow = useRef(key);
+  keyNow.current = key;
+  const lastLoad = useRef(0);
+  const inflight = useRef<{ t: number; key: string } | null>(null); // a fresh read on its way
+  const readAgain = useRef(false); // asked for the same again meanwhile: once more after it
+  const readingOlder = useRef(false);
+  const loadRef = useRef<() => Promise<void>>(async () => {});
+  const rowsKey = useRef(""); // the view and search the rows shown were read for
+
+  // the list from the top: as many as are shown (up to 100), so "Show older chats" isn't undone by
+  // the next check; any shown beyond that stay below
+  const load = async () => {
+    if (inflight.current && inflight.current.key === key) {
+      readAgain.current = true;
+      return;
+    }
     const t = ++ticket.current;
+    const k = key;
+    inflight.current = { t, key: k };
+    // the same view: as many as are shown; another view or search starts from its first page
+    const same = rowsKey.current === k;
+    const limit = same ? Math.min(100, Math.max(PAGE, shown.current.length)) : PAGE;
     try {
-      const r = await api<{ runs: Run[]; more?: boolean; counts?: ChatCounts }>("GET", `/operator/runs?filter=${filter}&limit=${PAGE}&offset=${offset}&q=${encodeURIComponent(q.trim())}`);
-      if (t !== ticket.current) return;
-      // the check every 10 s mostly brings back the same list: keep the one shown then
-      setRuns((prev) => (offset ? [...prev, ...r.runs] : JSON.stringify(prev) === JSON.stringify(r.runs) ? prev : r.runs));
-      setMore(!!r.more);
+      const r = await api<{ runs: Run[]; more?: boolean; counts?: ChatCounts }>("GET", `/operator/runs?filter=${filter}&limit=${limit}&offset=0&q=${encodeURIComponent(q.trim())}`);
+      if (t !== ticket.current || k !== keyNow.current) return;
+      lastLoad.current = Date.now();
+      rowsKey.current = k;
+      setRuns((prev) => {
+        const fresh = r.runs;
+        const ids = new Set(fresh.map((x) => x.id));
+        const next = same && prev.length > limit ? fresh.concat(prev.slice(limit).filter((x) => !ids.has(x.id))) : fresh;
+        return JSON.stringify(prev) === JSON.stringify(next) ? prev : next;
+      });
+      setMore((m) => (same && shown.current.length > limit ? m : !!r.more));
       if (r.counts) setCounts((prev) => (JSON.stringify(prev) === JSON.stringify(r.counts) ? prev : r.counts || null));
+      // every chat, not searched: the first screen's recent ones and favourites come from here too
+      if (filter === "all" && !q.trim()) void useOperator.getState().takeRuns(r.runs, r.counts || null);
     } catch (e) {
       if (t === ticket.current) useOperator.setState(availabilityOf(e));
     } finally {
-      if (t === ticket.current) setLoading(false);
+      if (inflight.current?.t === t) inflight.current = null;
+      if (t === ticket.current) {
+        setLoading(false);
+        if (readAgain.current) {
+          readAgain.current = false;
+          void loadRef.current();
+        }
+      }
     }
   };
+  loadRef.current = load;
+  const loadOlder = async () => {
+    if (readingOlder.current || rowsKey.current !== key) return;
+    readingOlder.current = true;
+    const k = key;
+    try {
+      const r = await api<{ runs: Run[]; more?: boolean }>("GET", `/operator/runs?filter=${filter}&limit=${PAGE}&offset=${shown.current.length}&q=${encodeURIComponent(q.trim())}`);
+      if (k !== keyNow.current || rowsKey.current !== k) return;
+      setRuns((prev) => {
+        const ids = new Set(prev.map((x) => x.id));
+        return prev.concat(r.runs.filter((x) => !ids.has(x.id)));
+      });
+      setMore(!!r.more);
+    } catch (e: any) {
+      toast.error(e.message || "Couldn't read older chats.");
+    } finally {
+      readingOlder.current = false;
+    }
+  };
+  // when the search or the view changes (a moment after typing)
   useEffect(() => {
     if (availability !== "ready") return;
-    const d = setTimeout(() => void load(0), q ? 250 : 0);
-    const t = setInterval(() => void load(0), 10000);
-    return () => {
-      clearTimeout(d);
-      clearInterval(t);
-    };
+    const d = setTimeout(() => void load(), q ? 250 : 0);
+    return () => clearTimeout(d);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filter, q, availability]);
+  // something asked for the list again (a chat started, starred or deleted; a chat's status moved)
+  const version = useOperator((s) => s.runsVersion);
+  const firstVersion = useRef(version);
+  useEffect(() => {
+    if (version !== firstVersion.current && availability === "ready") void load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [version]);
+  // While a chat works, its line changes: read the list every 25 s, only with the window in front.
+  // Nothing working: the list changes when you do something (above), or back in front after a while.
+  const windowActive = useWindowActive();
+  const working = runs.some((r) => live(r.status));
+  useEffect(() => {
+    if (availability === "ready" && windowActive && lastLoad.current && Date.now() - lastLoad.current > LIST_EVERY_MS) void loadRef.current();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [windowActive]);
+  useEffect(() => {
+    if (availability !== "ready" || !windowActive || !working) return;
+    const t = setInterval(() => void loadRef.current(), LIST_EVERY_MS);
+    return () => clearInterval(t);
+  }, [availability, windowActive, working]);
   // a chat just started (or opened from a link) shows in the list at once, not at the next check
   useEffect(() => {
-    if (availability === "ready" && current != null && !loading && !runs.some((r) => r.id === current)) void load(0);
+    if (availability === "ready" && current != null && !loading && !runs.some((r) => r.id === current)) void load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [current]);
 
@@ -147,7 +224,6 @@ function ChatList({ current }: { current: number | null }) {
   const mark = async (r: Run, patch: { starred?: boolean; archived?: boolean }) => {
     try {
       await markChat(r.id, patch);
-      void load(0);
     } catch (e: any) {
       toast.error(e.message || "Couldn't change that.");
     }
@@ -157,7 +233,6 @@ function ChatList({ current }: { current: number | null }) {
     try {
       await deleteChat(r.id);
       if (current === r.id) navigate("/assistant", { replace: true });
-      void load(0);
       toast("Chat deleted");
     } catch (e: any) {
       toast.error(e.message || "Couldn't delete it.");
@@ -225,7 +300,7 @@ function ChatList({ current }: { current: number | null }) {
               );
             })}
             {more && (
-              <Button size="sm" variant="ghost" block onClick={() => void load(runs.length)}>
+              <Button size="sm" variant="ghost" block onClick={() => void loadOlder()}>
                 Show older chats
               </Button>
             )}
@@ -241,7 +316,10 @@ function ChatList({ current }: { current: number | null }) {
 // ---------------- home: start something ----------------
 function Home() {
   const q = useQuery();
-  const op = useOperator();
+  const connections = useOperator((s) => s.status?.connections);
+  const favourites = useOperator((s) => s.favourites);
+  const latest = useOperator((s) => s.runs);
+  const approvals = useOperator((s) => s.approvals);
   const [sending, setSending] = useState(false);
   const ask = q.get("ask") || undefined;
   // opened by the talk shortcut: the box listens straight away
@@ -276,8 +354,8 @@ function Home() {
     }
     return true;
   };
-  const conns = op.status?.connections;
-  const recent = [...op.favourites, ...op.runs.filter((r) => !r.starred)].slice(0, 6);
+  const conns = connections;
+  const recent = [...favourites, ...latest.filter((r) => !r.starred)].slice(0, 6);
   // reminders the assistant set that haven't come up yet or are waiting now
   const nudges = useNudges();
   const mine = nudges.due.concat(nudges.later).filter((n) => n.data.created_by === "assistant");
@@ -318,11 +396,11 @@ function Home() {
           </motion.div>
         )}
 
-        {op.approvals.length > 0 && (
+        {approvals.length > 0 && (
           <motion.section {...rise(6)} className="mt-8">
-            <div className="mb-2 text-[12px] font-semibold uppercase tracking-[0.08em] text-warn">Waiting for you · {op.approvals.length}</div>
+            <div className="mb-2 text-[12px] font-semibold uppercase tracking-[0.08em] text-warn">Waiting for you · {approvals.length}</div>
             <div className="flex flex-col gap-2">
-              {op.approvals.map((a) => (
+              {approvals.map((a) => (
                 <button key={a.id} type="button" onClick={() => navigate(`/assistant/${a.conversation_id}`)} className="flex items-center gap-3 rounded-[12px] p-3 text-left glass shadow-[inset_0_0_0_1px_var(--c-warn)] hover:-translate-y-0.5 transition-transform">
                   <CircleAlert size={18} className="text-warn" />
                   <span className="min-w-0 flex-1 truncate text-[13.5px] font-medium">{a.summary}</span>
@@ -373,7 +451,9 @@ function Home() {
 
 // ---------------- when it can't be used ----------------
 function Blocked() {
-  const op = useOperator();
+  const availability = useOperator((s) => s.availability);
+  const message = useOperator((s) => s.message);
+  const op = { ...useOperator.getState(), availability, message };
   const [busy, setBusy] = useState(false);
   const words: Record<string, { title: string; body: string }> = {
     off: { title: "Not switched on on your server", body: "The assistant works on your server, so it starts switched off. Set REDLINE_OPERATOR=on in the server's .env and restart it. The steps are in docs/OPERATOR.md of myapp-backend." },
@@ -507,13 +587,25 @@ function Conversation({ runId }: { runId: number }) {
   const spoken = useRef(new Set<number>());
   const scroller = useRef<HTMLDivElement>(null);
 
-  // the timeline, held open on the server until something happens
+  // the run as the server sent it: the same again (most answers) doesn't redraw the chat
+  const keepRun = (next: Run) => setRun((prev) => (prev && JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
+
+  // the timeline, held open on the server until something happens. With the window hidden and
+  // nothing working, it waits until the window is shown again (and then reads what came meanwhile);
+  // while it works, it goes on (an answer may be read aloud).
   useEffect(() => {
     let alive = true;
+    let stopWaiting = () => {};
     (async () => {
       let after = -1; // not opened yet: first its newest page (a server from before pages answers from the start)
       let known = ""; // the status it last saw: the server answers at once when it has moved on
       while (alive) {
+        if (after >= 0 && !live(known as Run["status"]) && !isVisible()) {
+          const w = whenVisible();
+          stopWaiting = w.cancel;
+          await w.promise;
+          if (!alive) break;
+        }
         try {
           const opening = after < 0;
           const path = opening ? `/operator/runs/${runId}/events?tail=1&include_children=1` : `/operator/runs/${runId}/events?after=${after}&wait=20&include_children=1&known=${known}`;
@@ -521,7 +613,7 @@ function Conversation({ runId }: { runId: number }) {
           if (!alive) break;
           if (opening) {
             known = r.run.status;
-            setRun(r.run);
+            keepRun(r.run);
             setError("");
             setEvents(r.events);
             setEarlier({ first: Number(r.first) || 0, more: r.more === true, loading: false, failed: false });
@@ -532,7 +624,7 @@ function Conversation({ runId }: { runId: number }) {
           // its status moved (it finished, or a report woke it): the chat list follows
           if (known && known !== r.run.status) void useOperator.getState().loadRuns();
           known = r.run.status;
-          setRun(r.run);
+          keepRun(r.run);
           setError("");
           if (r.events.length) {
             setEvents((prev) => prev.concat(r.events));
@@ -548,8 +640,10 @@ function Conversation({ runId }: { runId: number }) {
     })();
     return () => {
       alive = false;
+      stopWaiting();
       hush();
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [runId]);
 
   const items = useMemo(() => buildTimeline(events, runId), [events, runId]);
@@ -893,16 +987,18 @@ function Conversation({ runId }: { runId: number }) {
   );
 }
 
-// photos you sent, loaded from the server once and kept
-const photoCache = new Map<string, Promise<string>>();
+// photos you sent, loaded from the server once and kept: the last few dozen (each can be
+// megabytes); one looked at again moves to the front
+const photoCache = lruCache<string, Promise<string>>(PHOTO_CACHE);
 function loadPhoto(runId: number, id: number) {
   const key = `${runId}:${id}`;
-  if (!photoCache.has(key)) {
-    const p = api<{ image: { data: string } }>("GET", `/operator/runs/${runId}/images/${id}`, undefined, { timeoutMs: 30000 }).then((r) => r.image.data);
+  let p = photoCache.get(key);
+  if (!p) {
+    p = api<{ image: { data: string } }>("GET", `/operator/runs/${runId}/images/${id}`, undefined, { timeoutMs: 30000 }).then((r) => r.image.data);
     p.catch(() => photoCache.delete(key));
     photoCache.set(key, p);
   }
-  return photoCache.get(key)!;
+  return p;
 }
 function SentPhotos({ runId, ids }: { runId: number; ids: number[] }) {
   const [open, setOpen] = useState<string | null>(null);

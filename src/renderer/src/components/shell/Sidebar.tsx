@@ -134,10 +134,12 @@ function Account({ collapsed, name }: { collapsed: boolean; name: string }) {
   const syncing = useSync((s) => s.syncing);
   const offline = useSync((s) => s.offline);
   const error = useSync((s) => s.error);
-  const lastAt = useSync((s) => s.lastAt);
+  // the words, worked out as the sync state changes: a sync that leaves them the same (every
+  // minute, "Synced just now") doesn't redraw this corner
+  const synced = useSync((s) => (s.lastAt ? `Synced ${ago(s.lastAt)}` : "Not synced yet"));
   const dirty = useRecords((s) => s.dirtyCount);
   const mod = modKey();
-  const syncLine = syncing ? "Syncing…" : offline ? "Offline · will sync when back" : error ? error : dirty ? `${dirty} change${dirty === 1 ? "" : "s"} to send` : lastAt ? `Synced ${ago(lastAt)}` : "Not synced yet";
+  const syncLine = syncing ? "Syncing…" : offline ? "Offline · will sync when back" : error ? error : dirty ? `${dirty} change${dirty === 1 ? "" : "s"} to send` : synced;
   const syncTone = error ? "bg-danger" : offline || dirty ? "bg-warn" : "bg-success";
   return (
     <Menu

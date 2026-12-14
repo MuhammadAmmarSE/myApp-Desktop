@@ -5,7 +5,8 @@
 // the assistant sets (new nudges) when Settings → Nudges says to save them by itself. The server
 // marks such a card "auto" and this computer checks its own setting again before saving; a
 // reminder that repeats one already waiting is skipped.
-import { useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
+import { useShallow } from "zustand/react/shallow";
 import { motion } from "motion/react";
 import clsx from "clsx";
 import {
@@ -100,7 +101,18 @@ export function ProposalCard({ runId, step }: { runId: number; step: Step }) {
   const p = step.proposal!;
   const currency = useSettings((s) => s.currency);
   const pending = useProposals((s) => s.pending);
-  const byId = useRecords((s) => s.byId);
+  // only the records this card is about (what each change changes, and whose money pays): a
+  // change anywhere else doesn't redraw it
+  const ids = useMemo(() => {
+    const out = new Set<string>();
+    for (const ch of p.changes) {
+      if (ch.op !== "create" && ch.op !== "move" && ch.op !== "buy") out.add(ch.id);
+      if (ch.op === "buy" && ch.fund) out.add(ch.fund);
+    }
+    return [...out];
+  }, [p.changes]);
+  const picked = useRecords(useShallow((s) => ids.map((id) => s.byId[id])));
+  const byId = useMemo(() => Object.fromEntries(ids.map((id, i) => [id, picked[i]])), [ids, picked]);
   const decided = decisionsOf(runId, p, pending);
   const open = p.changes.map((_, i) => i).filter((i) => !decided[i]);
 

@@ -5,6 +5,7 @@
 // thread, and the sidebar is glass, so it would redraw the window every frame on every page.
 import { motion } from "motion/react";
 import { useReduced } from "@/theme";
+import { useAmbient } from "@/lib/activity";
 
 const mix = (pct: number, to: "white" | "black") => `color-mix(in srgb, var(--c-accent) ${100 - pct}%, ${to})`;
 
@@ -23,6 +24,8 @@ const FACETS: [string, string][] = [
 
 export function BrandMark({ size = 28, glow = true, spin = false }: { size?: number; glow?: boolean; spin?: boolean }) {
   const reduced = useReduced();
+  // the start-up turn holds still when nobody's using the window (lib/activity.ts)
+  const ambient = useAmbient();
   return (
     <svg width={size} height={size} viewBox="230 200 564 624" aria-hidden className="shrink-0 overflow-visible">
       <defs>
@@ -40,8 +43,8 @@ export function BrandMark({ size = 28, glow = true, spin = false }: { size?: num
       </g>
       <motion.g
         className={spin ? undefined : "brand-gem"}
-        animate={spin && !reduced ? { rotate: [0, 6, -4, 0] } : undefined}
-        transition={spin ? { duration: 9, repeat: Infinity, ease: "easeInOut" } : undefined}
+        animate={spin && !reduced && ambient ? { rotate: [0, 6, -4, 0] } : spin ? { rotate: 0 } : undefined}
+        transition={spin && !reduced && ambient ? { duration: 9, repeat: Infinity, ease: "easeInOut" } : spin ? { duration: 0.6, ease: "easeOut" } : undefined}
         style={spin ? { originX: "512px", originY: "512px" } : undefined}
       >
         {FACETS.map(([pts, fill]) => (

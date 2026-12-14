@@ -68,8 +68,16 @@ type State = {
   upToDate: boolean | null;
   runsLoaded: boolean; // the list has come back at least once (an empty list then means none)
   reportNews: ReportNotice[]; // reports that came in while Redline was open, newest last (to announce)
+  // bumped to ask the chat list (the assistant's page) to read the list again
+  runsVersion: number;
   loadStatus: (refresh?: boolean) => Promise<void>;
+  // the list of chats changed (one started, starred, deleted, or a chat's status moved): the chat
+  // list on the assistant's page reads it again; elsewhere nothing is fetched (the page reads it
+  // when it opens)
   loadRuns: () => Promise<void>;
+  // the chat list's first page of every chat (not archived, no search) is also the assistant's
+  // first screen's: what's recent, favourites first
+  takeRuns: (runs: Run[], counts: ChatCounts | null) => Promise<void>;
   setEnabled: (on: boolean) => Promise<void>;
   decide: (id: number, decision: "approve" | "deny", note?: string) => Promise<void>;
   reset: () => void;
@@ -84,6 +92,8 @@ export const availabilityOf = (e: unknown): { availability: Availability; messag
   if (err?.code === "NOT_FOUND" && err?.status === 404) return { availability: "missing", message: "Your server doesn't have the operator yet. Update it (myapp-backend) to use the assistant." };
   return { availability: "error", message: err?.message || "Something went wrong." };
 };
+
+let favouritesRead: { key: string; runs: Run[] } = { key: "", runs: [] };
 
 export const useOperator = create<State>((set, get) => ({
   availability: "unknown",
@@ -104,15 +114,27 @@ export const useOperator = create<State>((set, get) => ({
       set(availabilityOf(e));
     }
   },
+  runsVersion: 0,
   loadRuns: async () => {
-    try {
-      const r = await api<{ runs: Run[]; counts?: ChatCounts }>("GET", "/operator/runs?limit=12");
-      // an older server ignores the filter and would list every chat as a favourite
-      const f = r.counts ? await api<{ runs: Run[] }>("GET", "/operator/runs?filter=starred&limit=6") : { runs: [] };
-      setIfChanged({ runs: r.runs, favourites: f.runs, counts: r.counts || null, upToDate: !!r.counts, runsLoaded: true, availability: "ready" });
-    } catch (e) {
-      set(availabilityOf(e));
+    set({ runsVersion: get().runsVersion + 1 });
+  },
+  takeRuns: async (runs, counts) => {
+    // an older server sends no counts, and ignores the filter: it would list every chat as a favourite
+    let favourites = counts ? runs.filter((r) => r.starred).slice(0, 6) : [];
+    // a favourite older than the newest page (or archived): read the favourites themselves, once
+    // for as long as the favourites stay the same
+    if (counts && counts.starred > favourites.length && favourites.length < 6) {
+      const key = `${counts.starred}|${favourites.map((r) => `${r.id}:${r.updated_at}`).join(",")}`;
+      if (favouritesRead.key === key) favourites = favouritesRead.runs;
+      else
+        try {
+          favourites = (await api<{ runs: Run[] }>("GET", "/operator/runs?filter=starred&limit=6")).runs;
+          favouritesRead = { key, runs: favourites };
+        } catch {
+          /* the ones on the page will do */
+        }
     }
+    setIfChanged({ runs: runs.slice(0, 12), favourites, counts, upToDate: !!counts, runsLoaded: true, availability: "ready" });
   },
   setEnabled: async (on) => {
     await api("PUT", "/operator/enabled", { on });
@@ -122,7 +144,7 @@ export const useOperator = create<State>((set, get) => ({
     await api("POST", `/operator/approvals/${id}`, { decision, note: note || undefined });
     set({ approvals: get().approvals.filter((a) => a.id !== id) });
   },
-  reset: () => set({ availability: "unknown", message: "", status: null, approvals: [], runs: [], favourites: [], counts: null, upToDate: null, runsLoaded: false, reportNews: [] }),
+  reset: () => set({ availability: "unknown", message: "", status: null, approvals: [], runs: [], favourites: [], counts: null, upToDate: null, runsLoaded: false, reportNews: [], runsVersion: 0 }),
 }));
 
 // The checks every few seconds mostly bring back what's already here: only store what differs, so
@@ -203,20 +225,26 @@ export async function forgetClaudeSession(id: number): Promise<void> {
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-const whenActive = (): Promise<void> => Promise.resolve();
+// a question that answers at once (something changed, or an older server that doesn't wait) is
+// asked again no sooner than this after the last one began
+export const APPROVALS_GAP_MS = 3000;
+// after a failure: a little longer each time, up to two minutes
+export const approvalsRetryMs = (failures: number) => Math.min(120000, 8000 * 2 ** Math.max(0, failures - 1));
 // Keeps the list of waiting questions current while Redline runs (even with the window in the tray,
 // so a question can be announced): one request held open on the server until a question comes or
-// goes, or one of your Claude sessions reports back. Returns a function that stops it.
+// goes, or one of your Claude sessions reports back. A failure keeps the questions it knew (a
+// network hiccup doesn't take the corner card away) and waits longer each time before asking again.
+// Returns a function that stops it.
 export function watchApprovals(): () => void {
   let alive = true;
   // the newest report from a Claude session already heard of: the first answer (asked without
   // waiting) says which, and only what comes after it is announced (older ones are in their chats)
   let reportsAfter: number | null = null;
   let first = true;
+  let failures = 0;
   (async () => {
     while (alive) {
-      await whenActive();
-      if (!alive) break;
+      const began = Date.now();
       const known = useOperator
         .getState()
         .approvals.map((a) => a.id)
@@ -225,7 +253,7 @@ export function watchApprovals(): () => void {
         const after = reportsAfter == null ? "" : `&reports_after=${reportsAfter}`;
         const r = await api<{ approvals: Approval[]; reports?: ReportNotice[]; reports_latest?: number }>("GET", `/operator/approvals?wait=${first ? 0 : 25}&known=${known}${after}`, undefined, { timeoutMs: 35000 });
         if (!alive) break;
-        first = false;
+        failures = 0;
         setIfChanged({ approvals: r.approvals, availability: "ready" });
         // an older server says nothing about reports
         if (typeof r.reports_latest === "number") {
@@ -236,12 +264,20 @@ export function watchApprovals(): () => void {
             void useOperator.getState().loadRuns();
           }
         }
+        if (!first) {
+          const left = APPROVALS_GAP_MS - (Date.now() - began);
+          if (left > 0) await sleep(left);
+        }
+        first = false;
       } catch (e) {
         if (!alive) break;
+        failures++;
         const a = availabilityOf(e);
-        useOperator.setState({ approvals: [], ...(a.availability === "error" ? {} : a) });
-        // not usable right now: look again later; a network hiccup: a little sooner
-        await sleep(a.availability === "error" ? 8000 : a.availability === "missing" ? 300000 : 60000);
+        // the assistant can't be used now (off, paused, not yours): its questions can't be answered
+        // either. A failure to reach it keeps what it knew.
+        if (a.availability !== "error") useOperator.setState({ approvals: [], ...a });
+        // not usable right now: look again later; a network hiccup: sooner, then less often
+        await sleep(a.availability === "error" ? approvalsRetryMs(failures) : a.availability === "missing" ? 300000 : 60000);
       }
     }
   })();

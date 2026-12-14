@@ -141,7 +141,10 @@ export function useListen(onFinal: (text: string) => void, opts: { send?: SendRe
     }
     hush(); // an answer being read aloud stops when you talk
     const type = typeof MediaRecorder.isTypeSupported === "function" && MediaRecorder.isTypeSupported("audio/webm;codecs=opus") ? "audio/webm;codecs=opus" : "audio/webm";
-    let ctx: AudioContext;
+    // made here so a start that fails half way can let them go (an AudioContext left open keeps
+    // the audio device and a thread busy)
+    let ctx: AudioContext | null = null;
+    let timer: ReturnType<typeof setInterval> | null = null;
     let recorder: MediaRecorder;
     try {
       ctx = new AudioContext();
@@ -152,28 +155,21 @@ export function useListen(onFinal: (text: string) => void, opts: { send?: SendRe
       recorder = new MediaRecorder(stream, { mimeType: type, audioBitsPerSecond: 32000 });
       const samples = new Float32Array(meter.fftSize);
       const started = Date.now();
-      const r: Rec = {
-        stream,
-        ctx,
-        recorder,
-        chunks: [],
-        type,
-        started,
-        detector: createDetector(started),
-        finishing: false,
-        timer: setInterval(() => {
-          meter.getFloatTimeDomainData(samples);
-          const db = dbfs(samples);
-          level.current = meterLevel(db);
-          const v = r.detector.feed(db, Date.now());
-          if (v === "done" || v === "longest") void finish(true);
-          else if (v === "nothing") void finish(false, opts.quiet ? undefined : "Didn't hear anything. Click the microphone and talk.");
-        }, 100),
-      };
+      timer = setInterval(() => {
+        meter.getFloatTimeDomainData(samples);
+        const db = dbfs(samples);
+        level.current = meterLevel(db);
+        const v = r.detector.feed(db, Date.now());
+        if (v === "done" || v === "longest") void finish(true);
+        else if (v === "nothing") void finish(false, opts.quiet ? undefined : "Didn't hear anything. Click the microphone and talk.");
+      }, 100);
+      const r: Rec = { stream, ctx, recorder, chunks: [], type, started, detector: createDetector(started), finishing: false, timer };
       recorder.ondataavailable = (e) => e.data.size && r.chunks.push(e.data);
       recorder.start(250);
       rec.current = r;
     } catch {
+      if (timer) clearInterval(timer);
+      void ctx?.close().catch(() => {});
       for (const t of stream.getTracks()) t.stop();
       return fail("The microphone couldn't start.");
     }

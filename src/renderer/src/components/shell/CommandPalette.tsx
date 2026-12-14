@@ -44,7 +44,7 @@ import { talk } from "@/lib/talk";
 import { commands, GROUP_ORDER, GROUP_WORD, recordEntries, type Entry, type Open } from "@/lib/searchIndex";
 import { bridge, modKey } from "@/lib/bridge";
 import { navigate } from "@/lib/router";
-import { useRecords } from "@/store/records";
+import { EMPTY_LISTS, useRecords } from "@/store/records";
 import { useSettings } from "@/store/settings";
 import { useUI, edit } from "@/store/ui";
 import { syncNow } from "@/store/sync";
@@ -106,11 +106,14 @@ export function runOpen(open: Open, opts: { shift?: boolean } = {}) {
   }
 }
 
+const CLOSED = EMPTY_LISTS();
+
 export function CommandPalette() {
   const open = useUI((s) => s.palette);
   const initial = useUI((s) => s.paletteQuery);
   const close = useUI((s) => s.closePalette);
-  const lists = useRecords((s) => s.lists);
+  // closed, it doesn't follow the records (every change would redraw it for nothing)
+  const lists = useRecords((s) => (open ? s.lists : CLOSED));
   const currency = useSettings((s) => s.currency);
   const recent = useSettings((s) => s.searches);
   const [q, setQ] = useState("");

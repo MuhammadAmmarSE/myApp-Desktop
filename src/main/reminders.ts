@@ -35,6 +35,8 @@ export function schedule(list: Alert[]): number {
     .map((a) => ({ at: a.at, title: a.title.slice(0, 200), body: a.body.slice(0, 400), url: a.url.startsWith("/") ? a.url.slice(0, 120) : "/", key: typeof a.key === "string" ? a.key.slice(0, 160) : undefined }))
     .sort((a, b) => a.at - b.at)
     .slice(0, 200);
+  // the same list again (records changed, but nothing that rings): nothing to write
+  if (JSON.stringify(alerts) === JSON.stringify(f().get().alerts)) return alerts.length;
   f().update((d) => ({ ...d, alerts }));
   tellNext();
   return alerts.length;
@@ -45,7 +47,15 @@ export function nextAlert(now = Date.now()): Alert | null {
   return d.alerts.find((a) => a.at > now && !d.fired[keyOf(a)]) || null;
 }
 
-const tellNext = () => onNext(nextAlert());
+// the tray says what's next: told only when that changes
+let toldNext = "";
+const tellNext = () => {
+  const next = nextAlert();
+  const key = next ? `${keyOf(next)}|${next.at}|${next.url}` : "";
+  if (key === toldNext) return;
+  toldNext = key;
+  onNext(next);
+};
 
 export function show(a: { title: string; body: string; url: string }, opts: { silent?: boolean } = {}) {
   if (!Notification.isSupported()) return false;

@@ -1,13 +1,16 @@
 // A nudge with what you can do about it: Done, Snooze 1 hour, Snooze till tomorrow, Dismiss, and
 // Open the record it's about. One sits on Today (the most pressing); the assistant's page and the
-// Nudges page list them. Each action can be undone. Seeing one marks it seen (once).
-import { useEffect } from "react";
+// Nudges page list them. Each action can be undone. Seeing one marks it seen (once): only when you
+// can see it, the window in front and the card on screen. A seen nudge doesn't ring (core's
+// nudgeAlerts), so one "seen" by a window hidden in the tray would never have been told to you.
+import { useEffect, useRef, useState } from "react";
 import clsx from "clsx";
 import { ArrowRight, BellRing, Check, Clock, MessageCircleQuestion, MoreHorizontal, Sparkles, Sunrise, X, type LucideIcon } from "lucide-react";
 import { isoDate, isoTime, NUDGE_CATEGORY_WORD, nudgeCategory, nudgeEndWord, type NudgeKind, type Rec } from "@myapp/core";
 import { Button, Card, IconButton, Menu, toast } from "@/components/ui";
 import { nudgeDismiss, nudgeDone, nudgeSeen, nudgeSnooze, openNudge, openTarget } from "@/lib/nudges";
 import { dayWord, time12 } from "@/lib/format";
+import { useWindowActive } from "@/lib/activity";
 
 type Nudge = Rec<"nudge">;
 
@@ -35,11 +38,14 @@ export const act = {
 export function NudgeCard({ nudge, more, onMore }: { nudge: Nudge; more?: number; onMore?: () => void }) {
   const Icon = NUDGE_ICON[nudge.data.kind] || BellRing;
   const target = openTarget(nudge);
+  const ref = useRef<HTMLDivElement>(null);
+  const active = useWindowActive();
+  const onScreen = useOnScreen(ref);
   useEffect(() => {
-    nudgeSeen(nudge);
-  }, [nudge]);
+    if (active && onScreen) nudgeSeen(nudge);
+  }, [nudge, active, onScreen]);
   return (
-    <Card className="relative overflow-hidden !p-4" data-testid="nudge-card" data-nudge={nudge.id}>
+    <Card ref={ref} className="relative overflow-hidden !p-4" data-testid="nudge-card" data-nudge={nudge.id}>
       <div className="pointer-events-none absolute -right-16 -top-20 h-44 w-44 rounded-full bg-accent opacity-[0.14] blur-3xl" />
       <div className="relative flex items-start gap-3">
         <span className="grid h-9 w-9 shrink-0 place-items-center rounded-[11px] bg-accent-soft text-accent-text">
@@ -77,6 +83,19 @@ export function NudgeCard({ nudge, more, onMore }: { nudge: Nudge; more?: number
       </div>
     </Card>
   );
+}
+
+// whether most of it is in view (it may sit below the fold)
+function useOnScreen(ref: React.RefObject<HTMLElement | null>) {
+  const [on, setOn] = useState(false);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof IntersectionObserver === "undefined") return setOn(true);
+    const io = new IntersectionObserver(([e]) => setOn(e.isIntersecting && e.intersectionRatio >= 0.5), { threshold: [0, 0.5, 1] });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [ref]);
+  return on;
 }
 
 // one line in a list, with its actions on hover and in a menu

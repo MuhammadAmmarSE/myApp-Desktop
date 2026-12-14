@@ -17,6 +17,10 @@ import { broadcast, command, hideQuick, mainWindow, openQuick, quickWindow, setQ
 import { buildTrayMenu } from "./tray";
 
 let quickContext: QuickContext | null = null;
+// signed out: Quick capture has nothing to save to until someone signs in again
+export const clearQuickContext = () => {
+  quickContext = null;
+};
 // Quick capture's questions to the main window about your records, waiting for an answer
 let recordAsk = 0;
 const recordAnswers = new Map<number, (records: QuickRecord[]) => void>();
@@ -129,6 +133,7 @@ export function registerIpc() {
     await request("POST", "/auth/sign-out", {}, { timeoutMs: 6000 }).catch(() => null);
     await clearToken();
     await wipeRecords();
+    clearQuickContext();
   });
 
   // confirm it is you before approving an assistant step: Touch ID on a Mac that has it,

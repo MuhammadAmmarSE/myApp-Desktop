@@ -9,7 +9,7 @@ import { movePot } from "@/lib/pots";
 import { buyTogether } from "@/lib/purchase";
 import { owedStep } from "@/lib/owed";
 import { api } from "@/lib/api";
-import { useRecords } from "@/store/records";
+import { onSessionReset, useRecords } from "@/store/records";
 import { useSettings } from "@/store/settings";
 
 export type Decision = { index: number; saved: boolean; record_id?: string };
@@ -68,6 +68,9 @@ export const useProposals = create<State>((set, get) => ({
     save(pending);
   },
 }));
+
+// signed out: decisions about that account's chats aren't sent from the next one
+onSessionReset(() => useProposals.setState({ loaded: false, pending: {}, sent: {} }));
 
 const keyOf = (runId: number, callId: string) => `${runId}:${callId}`;
 

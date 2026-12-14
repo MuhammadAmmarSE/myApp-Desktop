@@ -126,23 +126,38 @@ export function nudgeAlertList(now = Date.now()): Alert[] {
   return out;
 }
 
-// sends the list to the main process whenever records change (a moment later, once)
+// the kinds what rings is made from (above, and what a nudge opens: it may be about anything, but
+// only whether that record is still there changes its link, which a change to it re-checks)
+export const ALERT_KINDS = ["reminder", "event", "todo", "date", "person", "car", "car_log", "thing", "domain", "server", "nudge"] as const;
+const watched = () => {
+  const lists = useRecords.getState().lists;
+  return ALERT_KINDS.map((k) => lists[k] as unknown[]);
+};
+
+// sends the list to the main process when the records it's made from change (a moment later,
+// once), and only when it differs from the list it sent last
 let timer: ReturnType<typeof setTimeout> | null = null;
 let started = false;
+let sent = "";
 export function scheduleAlerts(ms = 1500) {
   if (timer) clearTimeout(timer);
   timer = setTimeout(() => {
     timer = null;
-    void bridge.reminders.schedule([...upcomingAlerts(), ...nudgeAlertList()]);
+    const list = [...upcomingAlerts(), ...nudgeAlertList()];
+    const key = JSON.stringify(list);
+    if (key === sent) return;
+    sent = key;
+    void bridge.reminders.schedule(list);
   }, ms);
 }
 export function startAlerts() {
   if (started) return;
   started = true;
-  let last = useRecords.getState().byId;
-  useRecords.subscribe((s) => {
-    if (s.byId !== last) {
-      last = s.byId;
+  let last = watched();
+  useRecords.subscribe(() => {
+    const now = watched();
+    if (now.some((l, i) => l !== last[i])) {
+      last = now;
       scheduleAlerts();
     }
   });

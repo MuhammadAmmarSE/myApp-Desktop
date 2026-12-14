@@ -17,13 +17,14 @@ import { match, navigate, useLocation } from "@/lib/router";
 import { useGlobalKeys } from "@/lib/keys";
 import { startAlerts } from "@/lib/alerts";
 import { startNudges } from "@/lib/nudges";
-import { startActivity } from "@/lib/activity";
+import { setCalm, startActivity } from "@/lib/activity";
+import { dropWaitingCommands, handleCommands, listenForCommands } from "@/lib/commands";
 import { useRecords } from "@/store/records";
 import { useSettings } from "@/store/settings";
 import { useAuth } from "@/store/auth";
 import { startSync, syncNow } from "@/store/sync";
 import { useUI, edit } from "@/store/ui";
-import { useBadges } from "@/store/badges";
+import { startBadges, useBadgeStore } from "@/store/badges";
 import { ConfirmHost, ContextMenuHost, ToastHost, toast, Working } from "@/components/ui";
 import { TitleBar } from "@/components/shell/TitleBar";
 import { Sidebar } from "@/components/shell/Sidebar";
@@ -190,7 +191,6 @@ function handleCommand(cmd: Command) {
 // follows don't redraw the shell (and every page in it) when they change.
 function ShellEffects() {
   useGlobalKeys();
-  const badges = useBadges();
   const currency = useSettings((s) => s.currency);
   const themeId = useSettings((s) => s.themeId);
   const motion = useSettings((s) => s.motion);
@@ -202,7 +202,9 @@ function ShellEffects() {
     startSync();
     startAlerts();
     startNudges();
-    return bridge.on("command", handleCommand);
+    startBadges();
+    // what came while the shell was getting ready is handled now
+    return handleCommands(handleCommand);
   }, []);
   // Quick capture asks which of your records some words may be about ("make that 2000")
   useEffect(() => bridge.on("quick-records", ({ id, text }) => bridge.quick.answerRecords(id, captureRecords(Object.values(useRecords.getState().byId), text))), []);
@@ -218,8 +220,8 @@ function ShellEffects() {
       owed: owedRows.slice(0, 20).map((r) => ({ id: r.rec.id, who: r.rec.data.who, type: r.rec.data.type, left: r.left })),
     });
   }, [currency, themeId, motion, people, openFunds, potRows, owedRows]);
-  // late to-dos on the dock / taskbar
-  const late = badges.overdue.tone === "danger" ? badges.overdue.n : 0;
+  // late to-dos on the dock / taskbar (the counts are worked out once, for this and the sidebar)
+  const late = useBadgeStore((s) => (s.badges?.overdue.tone === "danger" ? s.badges.overdue.n : 0));
   useEffect(() => bridge.badge(late), [late]);
   return null;
 }
@@ -266,6 +268,7 @@ export function App() {
 
   useEffect(() => {
     if (window.location.hash.startsWith("#/quick")) return; // Quick capture keeps no records of its own
+    listenForCommands();
     (async () => {
       await useRecords.getState().load();
       useSettings.getState().load();
@@ -280,6 +283,15 @@ export function App() {
       }
     });
   }, []);
+
+  // signed out: commands have nothing to act on (the sign-in screen shows), and what waited goes
+  useEffect(() => {
+    if (status !== "signed-out" || quick) return;
+    dropWaitingCommands();
+    return handleCommands(() => {});
+  }, [status, quick]);
+  // calm motion keeps the looks still too (lib/activity.ts)
+  useEffect(() => setCalm(reduced), [reduced]);
 
   if (quick) {
     return (

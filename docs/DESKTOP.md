@@ -24,18 +24,29 @@ main process (Node)                       screens (Chromium, sandboxed)
   `remove`, `restore`): it changes memory, marks the record dirty and writes it to
   `records.json` through the main process (atomic, batched). `store/sync.ts` pushes dirty
   records and pulls changes since the cursor: a moment after each change, when the window comes
-  to the front, and every minute. A newer copy from the server wins; an unsent newer edit here
-  stays. Records are one shape (`core/src/kinds.ts`).
+  to the front (if the last sync was more than 15 s ago), and every minute; after a failure it
+  waits longer each time (15 s up to 5 minutes) before trying by itself, while Sync now and coming
+  back online try at once. A newer copy from the server wins; an unsent newer edit here stays. A
+  record the server turns down is never marked as sent: it stays to send and Sync says so (a kind
+  the server doesn't know yet is tried again after 10 minutes; one it can't take as it is, too
+  large say, once it's changed here). Records are one shape (`core/src/kinds.ts`).
+- **Signing out** empties the store and its facts (the sync cursor with them, so signing in again
+  reads everything; this computer's settings stay), and the drafts and assistant decisions held
+  for that account. A sync on its way when you sign out keeps nothing it brings back
+  (`sessionGeneration` in `store/records.ts`).
 - **Reminders** are worked out by the screens from the records (reminders, events with a
   reminder, dated to-dos, birthdays, car papers, warranties, domains expiring, servers' bills) and handed to the main process,
   which rings them even with the window closed (the tray keeps the app running), holds them in
   quiet hours and shows missed ones when the computer wakes.
 - **Quick capture** is a second, frameless window, created at start and shown by the global
   shortcut. It keeps no records: what you save is sent to the main window to create, so it syncs
-  like everything else. To change or delete something you have ("make that 2000"), it asks the
-  main window which records the words may be about (`quick.records(text)`: the main process passes
-  the question on and waits up to 2.5 s; only the quick window may ask and only the main window
-  answer, with core's `captureRecords`), sends them with the words, and saves a change as an
+  like everything else. A command that reaches the main window while it's still loading your
+  records waits for the shell (`lib/commands.ts`) instead of being lost; signed out, what waited
+  goes, and Quick capture asks you to sign in first. To change or delete something you have
+  ("make that 2000"), it asks the main window which records the words may be about
+  (`quick.records(text)`: the main process passes the question on and waits up to 2.5 s; only the
+  quick window may ask and only the main window answer, with core's `captureRecords`), sends them
+  with the words, and saves a change as an
   `update` draft (`{ id, kind, set }`) or a `remove` draft that the main window checks again
   (`lib/proposals.ts` `applyChange`) and makes, with Undo on the toast. Capture does the same
   with the records it has.
@@ -63,19 +74,26 @@ main process (Node)                       screens (Chromium, sandboxed)
 - **Nudges** (`lib/nudges.ts`, `components/NudgeCard.tsx`, `pages/Nudges.tsx`,
   `components/NudgeSettings.tsx`, core's `nudges.ts`): the same as on the phone (myApp
   docs/ARCHITECTURE.md → Nudges). The app's own check (core's `planNudges`) runs when Redline
-  starts, when the window comes to the front, every ten minutes and a moment after records change;
+  starts, when the window comes to the front, every ten minutes and a moment after the records it
+  reads change (not notes, clips, memories or words); it waits until the store holds a whole
+  picture (`storeSettled` in `store/sync.ts`: a pull went through since Redline started, or this
+  computer has synced before and is offline) and isn't mid-sync, so it never ends the phone's
+  nudges from an empty or half-pulled store;
   new ones go through `createOnce` with core's id (the same on every device), and the ones whose
   reason has gone are marked done. Today shows the most pressing; the assistant's page lists the
-  reminders it set; the Nudges page has the rest, what's coming and the history. What rings
-  (`lib/alerts.ts` → `nudgeAlertList`, core's `nudgeAlerts`) is handed to the main process with
-  the other reminders: at its time or when quiet hours end, at most the day's limit, each once
-  (`nudge_sent` in the records' meta). Settings → Nudges is per computer. The assistant's own
+  reminders it set; the Nudges page has the rest, what's coming and the history. A card marks its
+  nudge seen only when you can see it (the window in front and most of the card on screen): a
+  seen nudge doesn't ring, so one "seen" by a hidden window would never have been told to you.
+  What rings (`lib/alerts.ts` → `nudgeAlertList`, core's `nudgeAlerts`) is handed to the main
+  process with the other reminders: at its time or when quiet hours end, at most the day's limit,
+  each once (`nudge_sent` in the records' meta). Settings → Nudges is per computer. The assistant's own
   reminders save themselves from an `auto` card when that setting is on (`Proposal.tsx`, checked
   again here, a repeat skipped). Unit-tested in `test/unit/nudges.test.ts`, end to end in the
   "nudges" scenario.
 - **The small orb** (`components/orb/Orb.tsx`): drawn beside "Working on it" at about 30 px, its
   ring, streak and moons keep a width you can see (at least a pixel or so on screen), and the
-  streak is the planet's colour with a light core, so it shows on a light page too.
+  streak is the planet's colour with a light core, so it shows on a light page too. After a save
+  the moons slow to a stop under the tick.
 - **Claude sessions** (`components/assistant/ClaudeSessions.tsx`, Settings → Assistant): your
   Claude Code sessions on claude.ai, added once (a claude.ai/code link, checked with core's
   `parseClaudeSession`, and a name), renamed and forgotten (with Undo) through
@@ -182,19 +200,56 @@ it and fails when a rule is broken.
 - **Nothing moves forever.** No endless animation in the chrome: the brand mark wobbles on
   hover, status pulses beat a few times and stop, the orb only moves while it listens or thinks.
   Each endless animation kept the page painting 60 times a second.
-- **Nothing moves behind your back.** `lib/activity.ts` says whether the window is in front
-  (visible and focused; `<html data-active>`). The Aurora's drift, the wallpaper's depth and the
-  orb stop when it isn't, and the window is throttled when hidden (`backgroundThrottling`):
-  reminders fire from the main process, and the assistant listens over the network.
+- **Looks move only while you use the window.** `lib/activity.ts` says whether the window is in
+  front (visible and focused; `<html data-active>`) and whether it may move for looks
+  (`<html data-ambient>`, `useAmbient()`): in front, a pointer move or a key in the last minute,
+  not on battery or locked (the main process says which: `main/power.ts`), and motion not calm.
+  Otherwise the Aurora stops redrawing (its own clock stops with it, so it carries on from where it
+  was, no jump), the wallpaper's depth and the orb hold still, and the start-up mark stops turning.
+  A pointer move or a key brings them back at once. Signs that something is working (spinners,
+  the working dots, the loading sweep, pulses) are not looks: they keep going while the window is
+  in front, mouse or no mouse, so a wait you're watching never looks frozen, and pause where they
+  are only when the window is hidden, unfocused or the screen is locked (`<html data-locked>`,
+  `app.css`). The window is throttled
+  when hidden (`backgroundThrottling`): reminders fire from the main process, and the assistant
+  listens over the network.
+- **One clock, and none while hidden.** Every screen's `useNow()` shares one timer
+  (`lib/clock.ts`), woken for the soonest step asked for, and a screen redraws only when its own
+  step turns over (Today, the Calendar and the lists follow the minute). Hidden, it doesn't tick;
+  shown again, it catches up at once. The taskbar's late count wakes once at midnight.
+- **Ask the server only what's needed.** The assistant's page reads its status once and the chats
+  once as it opens (the chat list's first page is the first screen's "Recent" too); the list is
+  read again when something changes it (a chat started, starred, deleted, or a chat's status
+  moving), every 25 s only while a chat is working and the window is in front, and when the
+  window comes back after a while. Its refresh reads as many as are shown, so "Show older chats"
+  stays. A finished chat's long poll waits while the window is hidden. The questions' long poll
+  asks no more than every 3 s, waits longer after each failure (8 s up to 2 minutes) and keeps
+  the questions it knew. Sync backs off after failures and skips a focus within 15 s of the last.
+- **Write only what changed.** The records' facts (the sync cursor, the last sync, drafts) are
+  written only when they change (`last_sync` when something moved, or every 5 minutes); a record
+  reaching the server changes only its own "to send" mark (nothing redraws), and the main process
+  writes `records.json` only for real changes. What rings is worked out when the records it's
+  made from change, and handed over (and `reminders.json` written, the tray menu rebuilt) only
+  when it differs.
 - **Blur only what needs it.** A backdrop filter redraws what's behind every card each time
   anything near it changes. Only a wallpaper is blurred (it has edges); the Aurora is soft light
   already and plain glass is solid, so neither is (`--glass-filter` in `theme/index.ts`). The
   Aurora is a small canvas painted 8 times a second, not CSS blurs moving every frame.
 - **Draw only what changed.** The shell's work (sync, badges, the Quick window's context) lives
-  in `ShellEffects`, which draws nothing, so a record changing doesn't redraw every page. Rows
-  are `memo` with stable handlers; the quick-add line owns its own text; a note's preview
+  in `ShellEffects`, which draws nothing, so a record changing doesn't redraw every page. A change
+  costs what it touches: the lists of its own kinds, the count of changes to send moved by what
+  changed. The badges are counted once (`store/badges.ts`) for the sidebar and the taskbar.
+  Rows are `memo` with stable handlers; the quick-add line owns its own text; a note's preview
   follows the typing a beat behind (`useDeferredValue`); polled data is only set when it
-  changed. Stores are read with narrow selectors.
+  changed (a chat's run too). Stores are read with narrow selectors: the assistant's screens pick
+  what they show, a change card the records it's about, and search follows the records only
+  while it's open. An answer already in a chat isn't read as markdown again (`Reply` is `memo`).
+  The minute's sync redraws nothing when it's quick and leaves the words the same: "Syncing…"
+  shows only once a sync has taken 0.4 s, and the sync line under your name is picked as words.
+- **Keep memory bounded.** Photos you sent are cached for the last 24; a microphone that fails to
+  start lets its audio context go; the Quick window adds its listeners once. Money's entries table
+  draws 200 at a time with "Show 200 more" (a year of 1,500 entries took 0.65 s to draw whole,
+  0.1 s now); the count, the total and the export are of every entry.
 - **Pages open at once.** The new page fades in without waiting for the old one to fade out.
 
 ## Keyboard
@@ -284,7 +339,7 @@ don't change. The sums are core's (`potSummary`, `ruleSplit`, `monthJobs`, `sugg
 - Capture and Quick capture send the pots to the server and show "pot" / "pot_move" cards; a
   pot made in the same capture is "new". An income saved from Capture without its own split is
   split by your rules.
-- Sync: a record the server rejects as "unknown kind" (a server older than this app) stays to be
+- Sync: a record the server rejects (as "unknown kind": a server older than this app) stays to be
   sent again, and Sync says so, instead of being marked as sent and lost.
 
 ## Talking (`lib/listen.ts`, `lib/voiceActivity.ts`, `lib/talk.ts`)

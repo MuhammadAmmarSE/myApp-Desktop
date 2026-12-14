@@ -182,6 +182,22 @@
   transition-duration: 1ms !important;
 }
 
+/* The looping animations here all say "still working" (spinners, the working dots, the loading
+   sweep, the syncing pulse), so they keep going while the window is in front, even if you've left
+   the mouse alone (stopping them then would look like a hang). Behind another window, minimised,
+   in the tray or with the screen locked (lib/activity.ts), they hold where they are and go on when
+   you come back. Motion that's only for looks (the Aurora, the orb) follows data-ambient instead. */
+:root[data-active="false"] .loop,
+:root[data-active="false"] .skeleton,
+:root[data-active="false"] .animate-pulse,
+:root[data-active="false"] .animate-spin,
+:root[data-locked="true"] .loop,
+:root[data-locked="true"] .skeleton,
+:root[data-locked="true"] .animate-pulse,
+:root[data-locked="true"] .animate-spin {
+  animation-play-state: paused !important;
+}
+
 /* "roll, don't jump" (components/ui/Motion.tsx Rolling): the digit itself is in the page but not
    painted; a strip of 0-9 drawn over it moves to the digit. Line height = one step of the strip. */
 .roll {

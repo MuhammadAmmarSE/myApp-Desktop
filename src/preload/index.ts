@@ -11,7 +11,7 @@ const listen = (channel: string, cb: (...a: any[]) => void) => {
   };
 };
 
-const EVENTS: Record<string, string> = { command: CH.evCommand, window: CH.evWindow, "quick-shown": CH.evQuickShown, "quick-records": CH.evQuickRecords, prefs: CH.evPrefs, "shortcut-key": CH.evShortcutKey };
+const EVENTS: Record<string, string> = { command: CH.evCommand, window: CH.evWindow, "quick-shown": CH.evQuickShown, "quick-records": CH.evQuickRecords, prefs: CH.evPrefs, "shortcut-key": CH.evShortcutKey, power: CH.evPower };
 
 const bridge: Bridge = {
   app: {
@@ -54,6 +54,7 @@ const bridge: Bridge = {
   },
   clipboard: { write: (t) => ipcRenderer.send(CH.clipboard, t), read: () => ipcRenderer.invoke(CH.clipboardRead) },
   mic: { access: () => ipcRenderer.invoke(CH.micAccess) },
+  power: { state: () => ipcRenderer.invoke(CH.power) },
   quick: {
     open: () => ipcRenderer.send(CH.quickOpen),
     close: () => ipcRenderer.send(CH.quickClose),
