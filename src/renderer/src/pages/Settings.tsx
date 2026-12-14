@@ -66,7 +66,7 @@ import { useGpu } from "@/lib/effects";
 import { exportAll, importRecords, readBackup } from "@/lib/exporter";
 import { setQuery, useQuery } from "@/lib/router";
 import { ago, plural } from "@/lib/format";
-import { rise } from "@/theme/motion";
+import { rise, opens } from "@/theme/motion";
 
 type SectionId = "appearance" | "you" | "reminders" | "startup" | "assistant" | "nudges" | "memory" | "account" | "data" | "about";
 const SECTIONS: { id: SectionId; label: string; icon: LucideIcon }[] = [
@@ -305,7 +305,7 @@ function Reminders() {
         </Row>
         <AnimatePresence initial={false}>
           {prefs.quietHours && (
-            <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }} className="overflow-hidden">
+            <motion.div {...opens} className="overflow-hidden">
               <div className="grid grid-cols-2 gap-3 py-3">
                 <Field label="From">
                   <TimeField value={prefs.quietFrom} onChange={(t) => t && void change({ quietFrom: t })} />
@@ -708,7 +708,12 @@ function TalkRows() {
 }
 
 function AssistantSettings() {
-  const op = useOperator();
+  // only what this section shows: a question coming or going doesn't redraw it
+  const availability = useOperator((s) => s.availability);
+  const message = useOperator((s) => s.message);
+  const status = useOperator((s) => s.status);
+  const { loadStatus, setEnabled } = useOperator.getState();
+  const op = { availability, message, status, loadStatus, setEnabled };
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     void op.loadStatus();
@@ -860,7 +865,9 @@ function Data() {
   const dirty = useRecords((s) => s.dirtyCount);
   const counts = useRecords((s) => s.lists);
   const total = useMemo(() => Object.values(counts).reduce((n, l) => n + l.length, 0), [counts]);
-  const lastSync = Number(useRecords((s) => s.meta.last_sync) || 0) || sync.lastAt;
+  const stored = Number(useRecords((s) => s.meta.last_sync) || 0);
+  // the sync's own clock first: last_sync is only written down when something moved
+  const lastSync = sync.lastAt || stored;
   const doImport = async () => {
     const f = await bridge.files.openText({ filters: [{ name: "Redline backup", extensions: ["json"] }] });
     if (!f) return;

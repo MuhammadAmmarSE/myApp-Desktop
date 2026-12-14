@@ -229,6 +229,42 @@ async function scenario(name, fn, always = false) {
     });
   });
 
+  await scenario("to-dos: drag a row by its grip into your own order, or move it with the arrow keys", async () => {
+    await go("/todos?view=anytime");
+    const names = ["Order test: first", "Order test: second", "Order test: third"];
+    const box = win.getByTestId("quick-add");
+    for (const n of names) {
+      await box.fill(n);
+      await box.press("Enter");
+    }
+    await until("the three to-dos", async () => (await live("todo")).filter((r) => names.includes(r.data.title)).length === 3);
+    const own = win.locator("[data-own-order]").first();
+    await own.waitFor();
+    const order = async () => (await own.locator("[data-own-row]").evaluateAll((els) => els.map((e) => e.textContent || ""))).filter((t) => t.includes("Order test"));
+    const shown = await order();
+    const last = names.find((n) => shown[shown.length - 1].includes(n));
+    // pick the last one up by its grip and drop it above the first
+    const row = own.locator("[data-own-row]").filter({ hasText: last });
+    await row.hover();
+    const grip = await row.locator("[data-grip]").boundingBox();
+    const top = await own.locator("[data-own-row]").filter({ hasText: names.find((n) => shown[0].includes(n)) }).boundingBox();
+    await win.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
+    await win.mouse.down();
+    for (let i = 1; i <= 12; i++) await win.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2 - ((grip.y - top.y + 6) * i) / 12);
+    await win.mouse.up();
+    await until("it is first on screen", async () => (await order())[0].includes(last));
+    const firstRank = async () => {
+      const recs = (await live("todo")).filter((r) => names.includes(r.data.title) && !r.data.done);
+      return recs.sort((a, b) => (a.data.rank ?? 1e12) - (b.data.rank ?? 1e12))[0];
+    };
+    await until("the order saved as ranks on the server", async () => (await firstRank())?.data.title === last);
+    // the arrow keys on its grip move it down one place
+    await row.locator("[data-grip]").focus();
+    await win.keyboard.press("ArrowDown");
+    await until("moved down one", async () => !(await order())[0].includes(last));
+    await until("saved", async () => (await firstRank())?.data.title !== last);
+  });
+
   await scenario("to-dos: drag a card on the board to another day", async () => {
     await go("/todos?view=all");
     await win.getByRole("tab", { name: "Board" }).click();
@@ -501,6 +537,8 @@ async function scenario(name, fn, always = false) {
     if ((await spent()) !== before) throw new Error("the 1,000 is still counted");
     // bought after all, ticked without a price: one price for them from "bought without a price", by bank
     for (let i = 0; i < 5; i++) await rowOf(i).getByRole("checkbox").first().click();
+    // a tick lands first and is saved half a second later
+    await until("the five bought again", async () => (await live("item")).filter((r) => ids.slice(0, 5).includes(r.id) && r.data.done).length === 5);
     await win.getByTestId("unpriced").getByText(/\d+ bought without a price/).waitFor();
     await win.getByTestId("unpriced").click();
     // only the five (anything else bought without a price stays as it is)
@@ -995,6 +1033,8 @@ async function scenario(name, fn, always = false) {
     await field("What for").fill("Cinema");
     // Save waits for a category, and says so
     await dialog().getByTestId("form-why").getByText("Pick a category").waitFor();
+    // fewer choices up front: the six used most, the rest behind More
+    await dialog().getByRole("button", { name: /^More \(\d+\)$/ }).click();
     await dialog().getByRole("button", { name: "Other", exact: true }).click();
     await saveDialog();
     await until("the expense", async () => (await live("money")).find((r) => r.data.amount === 750 && r.data.type === "expense" && r.data.note === "Cinema"));

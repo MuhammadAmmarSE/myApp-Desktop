@@ -16,12 +16,12 @@ export function toggleTodo(t: Rec<"todo">) {
   if (!t.data.done && t.data.repeat && t.data.due) {
     const next = nextDue(t.data.due, t.data.repeat);
     s.update<"todo">(t.id, { due: next });
-    toast(`Done. Next one ${dayWord(next).toLowerCase()}`, { action: { label: "Undo", run: () => s.update<"todo">(t.id, { due: t.data.due }) } });
+    toast.success(`Done. Next one ${dayWord(next).toLowerCase()}`, { action: { label: "Undo", run: () => s.update<"todo">(t.id, { due: t.data.due }) } });
     return;
   }
   const done = !t.data.done;
   s.update<"todo">(t.id, { done, done_at: done ? Date.now() : null });
-  if (done) toast("Done", { action: { label: "Undo", run: () => useRecords.getState().update<"todo">(t.id, { done: false, done_at: null }) }, ms: 3500 });
+  if (done) toast.success("Done", { action: { label: "Undo", run: () => useRecords.getState().update<"todo">(t.id, { done: false, done_at: null }) }, ms: 3500 });
 }
 
 export function deleteRec(rec: Rec, what = "Deleted") {
@@ -87,7 +87,7 @@ export const TodoRow = memo(
         selected ? "bg-accent-soft/60 shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--c-accent)_45%,transparent)]" : active ? "bg-hover shadow-[inset_0_0_0_1px_var(--c-line)]" : "hover:bg-hover",
       )}
     >
-      <Checkbox checked={!!d.done} onChange={() => toggleTodo(t)} label={d.done ? "Mark not done" : "Mark done"} round className="mt-[1px]" />
+      <Checkbox checked={!!d.done} onChange={() => toggleTodo(t)} label={d.done ? "Mark not done" : "Mark done"} round finish className="mt-[1px]" />
       <div className="min-w-0 flex-1">
         <div className={clsx("text-[13.5px] leading-snug transition-colors", d.done ? "text-text3 line-through decoration-text3/60" : "text-text")}>{d.title}</div>
         {(!compact || when || d.priority === "high") && (showDate || d.time || d.priority === "high" || d.repeat || d.tags?.length) ? (
@@ -149,7 +149,7 @@ export function ItemRow({ i, onToggle, active, selected, index = 0, onClick, dra
       }
       className={clsx("group flex items-center gap-3 rounded-[11px] px-3 py-2.5 transition-colors", selected ? "bg-accent-soft/60 shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--c-accent)_45%,transparent)]" : active ? "bg-hover shadow-[inset_0_0_0_1px_var(--c-line)]" : "hover:bg-hover")}
     >
-      <Checkbox checked={d.done} onChange={onToggle} label={d.done ? "Not bought" : "Bought"} />
+      <Checkbox checked={d.done} onChange={onToggle} label={d.done ? "Not bought" : "Bought"} finish />
       <div className="min-w-0 flex-1">
         <div className={clsx("truncate text-[13.5px]", d.done ? "text-text3 line-through" : "text-text")}>
           {d.name}

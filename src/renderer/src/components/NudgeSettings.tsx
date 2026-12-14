@@ -8,6 +8,7 @@ import { Button, Card, Chip, Field, Segmented, Switch, TimeField } from "@/compo
 import { useNudges } from "@/lib/nudges";
 import { navigate } from "@/lib/router";
 import { useSettings } from "@/store/settings";
+import { opens } from "@/theme/motion";
 
 function Row({ title, sub, icon: Icon, children }: { title: string; sub?: React.ReactNode; icon: LucideIcon; children?: React.ReactNode }) {
   return (
@@ -58,7 +59,7 @@ export function NudgeSettings() {
         </Row>
         <AnimatePresence initial={false}>
           {n.quiet && (
-            <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }} className="overflow-hidden">
+            <motion.div {...opens} className="overflow-hidden">
               <div className="grid grid-cols-2 gap-3 py-3">
                 <Field label="From">
                   <TimeField value={n.quiet.from} onChange={(t) => t && n.quiet && t !== n.quiet.to && set({ quiet: { ...n.quiet, from: t } })} />

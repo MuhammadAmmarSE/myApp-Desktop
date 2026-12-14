@@ -1,5 +1,6 @@
 // One answer from the assistant, in markdown, with what you'd want to do with it: copy it, keep it
 // in Saved, or hear it read out.
+import { memo } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { motion } from "motion/react";
@@ -16,7 +17,8 @@ const firstLine = (t: string) =>
     .find(Boolean)
     ?.slice(0, 60) || "From the assistant";
 
-export function Reply({ text }: { text: string }) {
+// memo: the chat redraws as events arrive; an answer already there isn't read as markdown again
+export const Reply = memo(function Reply({ text }: { text: string }) {
   return (
     <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.25 }} className="group flex max-w-[86%] gap-3" data-reply>
       <span className="mt-1 grid h-8 w-8 shrink-0 place-items-center rounded-[10px] accent-grad text-on-accent shadow-[var(--shadow-glow)]">
@@ -61,4 +63,4 @@ export function Reply({ text }: { text: string }) {
       </div>
     </motion.div>
   );
-}
+});

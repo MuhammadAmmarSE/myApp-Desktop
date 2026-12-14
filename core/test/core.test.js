@@ -158,6 +158,13 @@ ok("search: ranks titles over bodies, every word must match", () => {
   ];
   assert.deepStrictEqual(c.search(pages, "car").map((h) => h.doc.id), ["d", "b", "a"], "the word itself beats the start of a longer word; no loose letter matches");
   assert.strictEqual(c.normalize("  Héllo   WORLD "), "hello world");
+  // the same documents searched again (the text made ready once is reused), and one whose words
+  // changed is read as it is now
+  assert.deepStrictEqual(c.search(docs, "milk").map((h) => h.doc.id), ["2", "3"], "again, same answer");
+  docs[1].title = "Buy bread";
+  assert.deepStrictEqual(c.search(docs, "milk").map((h) => h.doc.id), ["3"], "a changed title is read again");
+  assert.deepStrictEqual(c.search(docs, "bread").map((h) => h.doc.id), ["2", "3"]);
+  assert.strictEqual(c.scoreDoc(docs[1], "buy bread"), c.scoreDoc({ ...docs[1] }, "buy bread"), "scoreDoc is the same kept or not");
 });
 ok("format: dates, times and money as the screens show them", () => {
   assert.strictEqual(c.dayWord("2026-11-26", "2026-11-26"), "Today");
@@ -611,6 +618,51 @@ ok("operator: a long chat summarised, looking back in it, reading a Claude sessi
   assert.deepStrictEqual(c.withOlder([ev(8, "user", { text: "a" }), ev(9, "reply", { text: "A" }), ev(10, "user", { text: "b" })], now).map((e) => e.id), [8, 9, 10, 11]);
   assert.deepStrictEqual(c.withOlder([ev(1, "user", {})], []).map((e) => e.id), [1]);
 });
+ok("chats: an older server's whole chat is split into pages; unchanged messages are kept as they were", () => {
+  let id = 0;
+  const e = (type, data = {}, run = 7) => ({ id: ++id, run_id: run, at: id * 1000, type, data });
+  const chat = (turns, outputs = 3) => {
+    const out = [];
+    for (let t = 1; t <= turns; t++) {
+      out.push(e("user", { text: `turn ${t}` }));
+      out.push(e("tool", { call_id: `c${id}`, tool: "run_command", args: { command: "ls" } }));
+      const call = out[out.length - 1].data.call_id;
+      for (let o = 0; o < outputs; o++) out.push(e("output", { text: `line ${o}\n` }));
+      out.push(e("tool_result", { call_id: call, ok: true, summary: "Done" }));
+      out.push(e("reply", { text: `answer ${t}` }));
+    }
+    return out;
+  };
+  const events = chat(10);
+  const { older, page } = c.newestPage(events, 7);
+  assert.strictEqual(page.filter((x) => x.type === "user").length, c.PAGE_TURNS, "the last few of your messages");
+  assert.strictEqual(page[0].type, "user");
+  assert.deepStrictEqual(older.concat(page), events);
+  const long = chat(2, 400);
+  assert.strictEqual(c.newestPage(long, 7).page.length, c.PAGE_EVENTS, "at most a page of events");
+  assert.deepStrictEqual(c.newestPage([], 7), { older: [], page: [] });
+  // page after page back to the start, each once, in order
+  let rest = c.newestPage(chat(11), 7);
+  let shown = rest.page;
+  while (rest.older.length) {
+    rest = c.newestPage(rest.older, 7);
+    shown = rest.page.concat(shown);
+  }
+  assert.strictEqual(shown.length, 11 * 7);
+  assert.strictEqual(c.isLegacyAnswer({}), true);
+  assert.strictEqual(c.isLegacyAnswer({ more: false }), false);
+  // unchanged items stay the same objects; a step whose output grew is new
+  const a = c.buildTimeline(events, 7);
+  const b = c.keepSame(a, c.buildTimeline(events.concat(e("say", { text: "one more" })), 7));
+  assert.strictEqual(b.length, a.length + 1);
+  assert.ok(a.every((it, i) => b[i] === it), "every earlier item kept");
+  assert.strictEqual(c.keepSame(a, c.buildTimeline(events, 7)), a, "nothing changed: the same list");
+  const running = events.slice(0, -2);
+  const r1 = c.buildTimeline(running, 7);
+  const r2 = c.keepSame(r1, c.buildTimeline(running.concat(e("output", { text: "more\n" })), 7));
+  assert.notStrictEqual(r2[r2.length - 1], r1[r1.length - 1], "a step whose output grew");
+  assert.strictEqual(r2[0], r1[0]);
+});
 ok("pots: give money jobs, spend from them, move between them", () => {
   const today = "2026-11-28";
   const pots = [
@@ -646,6 +698,9 @@ ok("pots: give money jobs, spend from them, move between them", () => {
   const S = c.potSummary(pots[2], pots, money, opts);
   assert.deepStrictEqual([S.balance, S.opening, S.movedIn], [35000, 20000, 15000]);
   assert.strictEqual(c.potStanding(pots[2], S, "PKR"), "15% of Rs 240,000 saved · Rs 34,167 a month to reach it by April 2027");
+  // near the goal, what's left to go comes first (goal gradient)
+  assert.strictEqual(c.potStanding(pots[2], Object.assign({}, S, { balance: 200000, progress: 200000 / 240000, perMonth: 8000 }), "PKR"), "Almost there: Rs 40,000 to go · 83% saved · Rs 8,000 a month to reach it by April 2027");
+  assert.strictEqual(c.potStanding(pots[1], Object.assign({}, L, { owed: 100000, balance: 0 }), "PKR"), "Nearly paid off: Rs 100,000 to go");
   // where November's money went; it adds up to the month's overall total
   const j = c.monthJobs(money, pots, "2026-11", "PKR");
   assert.deepStrictEqual(j.jobs, [{ pot_id: "pP", amount: 100000 }, { pot_id: "pL", amount: 100000 }, { pot_id: "pS", amount: 5000 }]);
@@ -1342,5 +1397,27 @@ ok("memories: the ones that matter to what's asked first, then the newest", () =
   assert.deepStrictEqual(c.rankMemories(list, { query: "what about work", today: "2026-11-28" }, 1).map((x) => x.id), ["m4"], "its topic named");
   assert.deepStrictEqual(c.rankMemories(list, { today: "2027-01-01" }, 4).map((x) => x.id), ["m1", "m4", "m3", "m2"], "nothing asked: newest first");
   assert.deepStrictEqual(c.rankMemories(list, { today: "2026-11-28" }, 1).map((x) => x.id), ["m4"], "said lately counts a little");
+});
+ok("to-dos: the order you dragged them into, within a day; new ones after; dates still first", () => {
+  const t = (id, due, rank, extra = {}) => ({ id, kind: "todo", created_at: Number(id.replace(/\D/g, "")) || 0, updated_at: 0, deleted: false, data: Object.assign({ title: id, done: false, due, rank }, extra) });
+  const list = [t("a1", "2026-12-14", null, { priority: "high" }), t("b2", "2026-12-14", 2048), t("c3", "2026-12-14", 1024), t("d4", "2026-12-13", null), t("e5", null, 1024), t("f6", null, null, { time: "08:00" })];
+  assert.deepStrictEqual(list.slice().sort(c.sortTodos).map((x) => x.id), ["d4", "c3", "b2", "a1", "e5", "f6"]);
+  // dragged into a new order: only the ones whose place changed are saved, spaced out
+  const today = [list[2], list[0], list[1]];
+  assert.deepStrictEqual(c.reorderRanks(today), [{ id: "a1", rank: 2048 }, { id: "b2", rank: 3072 }]);
+  assert.deepStrictEqual(c.reorderRanks([list[2]]), []);
+});
+
+ok("money: categories you use most come first; a note fills in its category", () => {
+  const m = (note, category, date, type = "expense") => ({ id: note + date, kind: "money", created_at: 0, updated_at: 0, deleted: false, data: { type, amount: 100, currency: "PKR", category, note, date, account: "cash" } });
+  const money = [m("petrol full tank", "Fuel", "2026-12-01"), m("petrol", "Fuel", "2026-12-05"), m("milk", "Groceries", "2026-12-06"), m("old thing", "Travel", "2026-01-01"), m("salary", "Salary", "2026-12-01", "income")];
+  const ranked = c.rankCategories(money, "expense", "2026-12-10", c.EXPENSE_CATEGORIES);
+  assert.deepStrictEqual(ranked.slice(0, 2), ["Fuel", "Groceries"]);
+  assert.strictEqual(ranked.length, c.EXPENSE_CATEGORIES.length);
+  assert.ok(ranked.indexOf("Travel") > ranked.indexOf("Groceries"), "used long ago counts for nothing");
+  assert.strictEqual(c.suggestCategory(money, "Petrol", "expense", c.EXPENSE_CATEGORIES), "Fuel", "the same note");
+  assert.strictEqual(c.suggestCategory(money, "petrol 3000 on the way", "expense", c.EXPENSE_CATEGORIES), "Fuel", "the same first word");
+  assert.strictEqual(c.suggestCategory(money, "a gift", "expense", c.EXPENSE_CATEGORIES), null, "a short first word guesses nothing");
+  assert.strictEqual(c.suggestCategory(money, "salary", "expense", c.EXPENSE_CATEGORIES), null, "only the same kind");
 });
 console.log(`core: ${n} checks passed`);

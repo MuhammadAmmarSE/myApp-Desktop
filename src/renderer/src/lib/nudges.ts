@@ -3,9 +3,16 @@
 // records change (here or from another device). What it decides is saved through the store like any
 // change: new nudges with createOnce (the same id on every device, so they never double up) and the
 // ones whose reason has gone marked done. The rest is what a nudge's buttons do, and where Open goes.
+//
+// The check reads every record, and ends nudges whose reason it can't find: from an empty or
+// half-pulled store (just signed in, or mid-sync) it would end the phone's nudges for nothing. So it
+// waits until the store is settled (store/sync.ts storeSettled: a pull went through, or this
+// computer has synced before and is offline) and isn't mid-sync; a check asked for meanwhile runs
+// when the sync ends.
 import { useMemo } from "react";
 import { dueNudges, isoDate, laterNudges, nudgeAfter, nudgeDuplicate, pastNudges, planNudges, snoozeTimes, type NudgeData, type Rec } from "@myapp/core";
-import { onLocalChange, useRecords } from "@/store/records";
+import { useRecords } from "@/store/records";
+import { onSyncDone, storeSettled } from "@/store/sync";
 import { useSettings } from "@/store/settings";
 import { useNow } from "@/lib/clock";
 import { navigate } from "@/lib/router";
@@ -16,9 +23,15 @@ let timer: ReturnType<typeof setTimeout> | null = null;
 let lastRun = 0;
 
 // one check now: make what's due, end what's done; returns how many it made
+let deferred = false;
 export function runNudgeCheck(now = Date.now()): number {
   const st = useRecords.getState();
   if (!st.ready) return 0;
+  if (!storeSettled()) {
+    deferred = true;
+    return 0;
+  }
+  deferred = false;
   const s = useSettings.getState();
   const all = Object.values(st.byId) as unknown as Rec[];
   const plan = planNudges(
@@ -50,17 +63,34 @@ const soon = (ms: number) => {
   }, ms);
 };
 
+// what a note, a saved clip, a memory or a word is never part of: core's nudgeCandidates reads to-dos,
+// list items, money, events, dates, people, hisaabs and money with others, and recordSettled the
+// record a nudge is about (none of these four kinds)
+const NOT_READ = new Set(["note", "clip", "memory", "word"]);
+const watched = () => {
+  const lists = useRecords.getState().lists as unknown as Record<string, unknown[]>;
+  return Object.keys(lists)
+    .filter((k) => !NOT_READ.has(k))
+    .sort()
+    .map((k) => lists[k]);
+};
+
 let started = false;
 export function startNudges() {
   if (started) return;
   started = true;
   soon(1500);
-  onLocalChange(() => soon(2500));
-  let last = useRecords.getState().byId;
-  useRecords.subscribe((st) => {
-    if (st.byId !== last) {
-      last = st.byId;
-      soon(3000);
+  onSyncDone(() => {
+    if (deferred) soon(300);
+  });
+  // a moment after the lists the check reads change, here or from another device: typing a note
+  // (saved as you type) doesn't run it again
+  let last = watched();
+  useRecords.subscribe(() => {
+    const now = watched();
+    if (now.some((l, i) => l !== last[i])) {
+      last = now;
+      soon(2500);
     }
   });
   let lastNudges = useSettings.getState().nudges;

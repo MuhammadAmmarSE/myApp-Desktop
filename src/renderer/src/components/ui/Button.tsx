@@ -1,5 +1,6 @@
 // Buttons. Primary is the theme's accent with a soft glow; secondary sits on the surface; ghost is
-// just text until you point at it. Every button answers the press at once (it dips a little).
+// just text until you point at it. Every button answers the press at once: it sinks to 95% and,
+// let go, springs back a touch past its size (the `press` class in styles/app.css).
 import { forwardRef, type ButtonHTMLAttributes, type ReactNode } from "react";
 import clsx from "clsx";
 import type { LucideIcon } from "lucide-react";
@@ -9,7 +10,7 @@ type Variant = "primary" | "secondary" | "ghost" | "danger" | "subtle" | "outlin
 type Size = "xs" | "sm" | "md" | "lg";
 
 const base =
-  "relative inline-flex items-center justify-center gap-2 whitespace-nowrap font-medium select-none transition-[background-color,box-shadow,color,transform,opacity,border-color] duration-150 ease-[var(--ease-standard)] active:scale-[0.97] disabled:pointer-events-none disabled:opacity-45 focus-visible:outline-2";
+  "press relative inline-flex items-center justify-center gap-2 whitespace-nowrap font-medium select-none disabled:pointer-events-none disabled:opacity-45 focus-visible:outline-2";
 
 const variants: Record<Variant, string> = {
   primary: "text-on-accent accent-grad shadow-[0_1px_0_0_rgb(255_255_255/0.22)_inset,0_6px_18px_-8px_var(--c-glow)] hover:brightness-110 hover:shadow-[0_1px_0_0_rgb(255_255_255/0.25)_inset,0_10px_26px_-8px_var(--c-glow)]",
@@ -52,7 +53,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
 });
 
 export const Spin = ({ size = 15, className }: { size?: number; className?: string }) => (
-  <svg width={size} height={size} viewBox="0 0 24 24" className={clsx("shrink-0 animate-[spin_0.8s_linear_infinite]", className)} aria-hidden>
+  <svg width={size} height={size} viewBox="0 0 24 24" className={clsx("loop shrink-0 animate-[spin_0.8s_linear_infinite]", className)} aria-hidden>
     <circle cx="12" cy="12" r="9.5" fill="none" stroke="currentColor" strokeOpacity="0.22" strokeWidth="2.6" />
     <path d="M21.5 12a9.5 9.5 0 0 0-9.5-9.5" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" />
   </svg>
@@ -79,7 +80,7 @@ export const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(functio
       type={type}
       aria-label={label}
       aria-pressed={active}
-      className={clsx(base, variants[variant], dim, "px-0", active && variant === "ghost" && "bg-hover text-text", className)}
+      className={clsx(base, variants[variant], dim, "px-0 [--sink:0.88]", active && variant === "ghost" && "bg-hover text-text", className)}
       {...rest}
     >
       <Icon size={iconSize[size] + 1} strokeWidth={2} />

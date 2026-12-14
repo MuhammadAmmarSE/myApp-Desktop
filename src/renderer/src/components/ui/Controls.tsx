@@ -1,11 +1,11 @@
 // Small controls: switch, checkbox, segmented control, select, chips, tags, badges, key caps.
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { motion } from "motion/react";
+import { motion, useAnimate } from "motion/react";
 import clsx from "clsx";
 import { Check, ChevronDown, Star as StarIcon, type LucideIcon } from "lucide-react";
 import { Popover } from "./Overlay";
 import { useFieldId } from "./Field";
-import { ease } from "@/theme/motion";
+import { ease, WIN_MS } from "@/theme/motion";
 
 // `visible` shows the label beside the switch (in editors); without it the label is only read out
 // (in a settings row whose title already says it)
@@ -42,27 +42,57 @@ export function Switch({ checked, onChange, label, disabled, size = "md", visibl
   );
 }
 
-export function Checkbox({ checked, onChange, label, size = 18, round, disabled, className }: { checked: boolean; onChange?: (v: boolean) => void; label?: string; size?: number; round?: boolean; disabled?: boolean; className?: string }) {
+// Ticking it pops the box and draws the tick. With `finish`, ticking something that then leaves
+// the list (a to-do, a list item) shows the tick land first and saves it half a second later, so
+// the win is seen before the row goes; going away from the page in that time still saves it.
+export function Checkbox({ checked, onChange, label, size = 18, round, disabled, className, finish }: { checked: boolean; onChange?: (v: boolean) => void; label?: string; size?: number; round?: boolean; disabled?: boolean; className?: string; finish?: boolean }) {
+  const [landing, setLanding] = useState(false);
+  const [fill, pop] = useAnimate<HTMLSpanElement>();
+  const pending = useRef<{ timer: ReturnType<typeof setTimeout>; save: () => void } | null>(null);
+  useEffect(
+    () => () => {
+      const p = pending.current;
+      if (!p) return;
+      clearTimeout(p.timer);
+      p.save();
+    },
+    [],
+  );
+  const on = checked || landing;
   return (
     <button
       type="button"
       role="checkbox"
-      aria-checked={checked}
+      aria-checked={on}
       aria-label={label}
       disabled={disabled}
       onClick={(e) => {
         e.stopPropagation();
+        if (pending.current) return;
+        if (!checked && fill.current) pop(fill.current, { scale: [0.72, 1] }, { duration: 0.26, ease: ease.back });
+        if (finish && !checked && onChange) {
+          setLanding(true);
+          const save = () => {
+            pending.current = null;
+            onChange(true);
+          };
+          pending.current = { timer: setTimeout(() => (save(), setLanding(false)), WIN_MS), save };
+          return;
+        }
         onChange?.(!checked);
       }}
-      className={clsx(
-        "group/cb relative grid shrink-0 place-items-center transition-[background-color,box-shadow,transform] duration-150 active:scale-90 disabled:opacity-40",
-        round ? "rounded-full" : "rounded-[6px]",
-        checked ? "accent-grad shadow-[0_3px_10px_-4px_var(--c-glow)]" : "shadow-[inset_0_0_0_1.6px_var(--c-text3)] hover:shadow-[inset_0_0_0_1.6px_var(--c-accent)]",
-        className,
-      )}
+      className={clsx("press group/cb relative grid shrink-0 place-items-center [--sink:0.85] disabled:opacity-40", round ? "rounded-full" : "rounded-[6px]", className)}
       style={{ width: size, height: size }}
     >
-      <svg viewBox="0 0 24 24" width={size - 4} height={size - 4} className="text-on-accent">
+      <span
+        ref={fill}
+        className={clsx(
+          "absolute inset-0 transition-[background-color,box-shadow] duration-150",
+          round ? "rounded-full" : "rounded-[6px]",
+          on ? "accent-grad shadow-[0_3px_10px_-4px_var(--c-glow)]" : "shadow-[inset_0_0_0_1.6px_var(--c-text3)] group-hover/cb:shadow-[inset_0_0_0_1.6px_var(--c-accent)]",
+        )}
+      />
+      <svg viewBox="0 0 24 24" width={size - 4} height={size - 4} className="relative text-on-accent">
         <motion.path
           d="M5 12.5l4.2 4.2L19 7"
           fill="none"
@@ -71,8 +101,8 @@ export function Checkbox({ checked, onChange, label, size = 18, round, disabled,
           strokeLinecap="round"
           strokeLinejoin="round"
           initial={false}
-          animate={{ pathLength: checked ? 1 : 0, opacity: checked ? 1 : 0 }}
-          transition={{ duration: 0.22, ease: ease.out }}
+          animate={{ pathLength: on ? 1 : 0, opacity: on ? 1 : 0 }}
+          transition={{ duration: on ? 0.22 : 0.14, ease: ease.out, delay: on ? 0.06 : 0 }}
         />
       </svg>
     </button>
@@ -242,7 +272,7 @@ export function Chip({ active, onClick, children, icon: Icon, count, className, 
       onClick={onClick}
       aria-pressed={active}
       className={clsx(
-        "inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full px-3 text-[12.5px] font-medium transition-[background-color,color,box-shadow] duration-150 active:scale-[0.97]",
+        "press inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full px-3 text-[12.5px] font-medium [--sink:0.94]",
         active ? "bg-accent-soft text-accent-text shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--c-accent)_45%,transparent)]" : "bg-surface2 text-text2 hairline hover:text-text",
         className,
       )}
@@ -318,7 +348,7 @@ export function Stars({ value, onChange, label = "Rating", size = 20 }: { value:
           aria-label={`${n} star${n === 1 ? "" : "s"}`}
           onMouseEnter={() => setHover(n)}
           onClick={() => onChange(n === v ? null : n)}
-          className="grid place-items-center rounded-[6px] p-0.5 transition-transform active:scale-90"
+          className="press grid place-items-center rounded-[6px] p-0.5 [--sink:0.85]"
         >
           <StarIcon size={size} strokeWidth={1.8} style={{ color: n <= shown ? "var(--c-warn)" : "var(--c-text3)", fill: n <= shown ? "var(--c-warn)" : "transparent" }} />
         </button>

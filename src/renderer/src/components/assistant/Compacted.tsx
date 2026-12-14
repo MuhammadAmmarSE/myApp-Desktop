@@ -6,7 +6,7 @@ import { AnimatePresence, motion } from "motion/react";
 import clsx from "clsx";
 import { ChevronDown, ScrollText } from "lucide-react";
 import { compactedWords, type Compacted } from "@myapp/core";
-import { glide } from "@/theme/motion";
+import { opens } from "@/theme/motion";
 
 export function CompactedNote({ item }: { item: Compacted }) {
   const [open, setOpen] = useState(false);
@@ -30,7 +30,7 @@ export function CompactedNote({ item }: { item: Compacted }) {
       </button>
       <AnimatePresence initial={false}>
         {open && (
-          <motion.div key="summary" initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }} transition={glide} className="overflow-hidden">
+          <motion.div key="summary" {...opens} className="overflow-hidden">
             <div className="selectable rounded-[14px] p-3.5 glass hairline">
               <p className="mb-2 text-[12px] text-text3">{detail}</p>
               <p className="whitespace-pre-wrap text-[13.5px] text-text [overflow-wrap:anywhere]" data-testid="compacted-summary">

@@ -4,7 +4,7 @@
 import path from "path";
 import { app, BrowserWindow, session as electronSession } from "electron";
 import { CH } from "@shared/ipc";
-import { applyPrefs, registerIpc } from "./ipc";
+import { applyPrefs, clearQuickContext, registerIpc } from "./ipc";
 import { whenSignedOut } from "./http";
 import { clearToken, loadSession } from "./session";
 import { flushRecords } from "./records";
@@ -13,6 +13,7 @@ import { nextAlert, startReminders, stopReminders, whenNextChanges } from "./rem
 import { buildMenu } from "./menu";
 import { createTray, destroyTray, setTrayNext } from "./tray";
 import { unregisterAll } from "./shortcuts";
+import { startPower } from "./power";
 import { openedHidden } from "./startup";
 import { broadcast, command, createMainWindow, createQuickWindow, mainWindow, openQuick, setQuitting, showMain } from "./windows";
 
@@ -73,9 +74,11 @@ if (!single) {
     loadSession();
     whenSignedOut((message) => {
       void clearToken();
+      clearQuickContext();
       broadcast(CH.evCommand, { type: "navigate", to: `/sign-in?notice=${encodeURIComponent(message)}` });
     });
     registerIpc();
+    startPower();
     buildMenu();
 
     const hidden = openedHidden() && getPrefs().startHidden;

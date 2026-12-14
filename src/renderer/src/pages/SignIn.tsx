@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { motion } from "motion/react";
 import { ArrowRight, CalendarDays, Lock, Mail, Server, ShieldCheck, Sparkles, Wallet } from "lucide-react";
-import { Button, Field, Input } from "@/components/ui";
+import { Button, Field, Input, useShake } from "@/components/ui";
 import { BrandMark } from "@/components/shell/BrandMark";
 import { useAuth } from "@/store/auth";
 import { bridge, isMac } from "@/lib/bridge";
@@ -27,15 +27,23 @@ export default function SignIn() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   useEffect(() => setServer(serverNow), [serverNow]);
+  // a wrong password: the fields give a small "no" shake beside the message
+  const { ref: fields, shake } = useShake<HTMLDivElement>();
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!email.trim() || !password) return setError("Enter your email and password.");
+    if (!email.trim() || !password) {
+      shake();
+      return setError("Enter your email and password.");
+    }
     setBusy(true);
     setError("");
     const r = await signIn(server, email.trim(), password);
     setBusy(false);
-    if (!r.ok) setError(r.message || "Couldn't sign in.");
+    if (!r.ok) {
+      setError(r.message || "Couldn't sign in.");
+      shake();
+    }
   };
 
   return (
@@ -89,12 +97,14 @@ export default function SignIn() {
             <p className="mt-1 text-[13.5px] text-text2">With the account you use on your phone.</p>
             {notice && <div className="mt-4 rounded-[10px] bg-[color-mix(in_srgb,var(--c-warn)_14%,transparent)] px-3 py-2 text-[12.5px] text-warn">{notice}</div>}
             <div className="mt-6 flex flex-col gap-4">
-              <Field label="Email">
-                <Input icon={Mail} type="email" value={email} onChange={setEmail} placeholder="you@example.com" autoComplete="username" autoFocus size="lg" aria-label="Email" />
-              </Field>
-              <Field label="Password">
-                <Input icon={Lock} type="password" value={password} onChange={setPassword} placeholder="Your password" autoComplete="current-password" size="lg" aria-label="Password" />
-              </Field>
+              <div ref={fields} className="flex flex-col gap-4">
+                <Field label="Email">
+                  <Input icon={Mail} type="email" value={email} onChange={setEmail} placeholder="you@example.com" autoComplete="username" autoFocus size="lg" aria-label="Email" />
+                </Field>
+                <Field label="Password">
+                  <Input icon={Lock} type="password" value={password} onChange={setPassword} placeholder="Your password" autoComplete="current-password" size="lg" aria-label="Password" />
+                </Field>
+              </div>
               {other ? (
                 <Field label="Server" hint="Your Redline server's address. https:// and /api are added if you leave them out.">
                   <Input icon={Server} value={server} onChange={setServer} placeholder="example.com" aria-label="Server" />

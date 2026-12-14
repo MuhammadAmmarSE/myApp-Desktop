@@ -76,12 +76,21 @@ export default function Quick() {
     if (phase === "review" || phase === "error") setPhase("input");
     requestAnimationFrame(() => box.current?.focus());
   });
-  // the window goes away when you click elsewhere: the microphone goes with it
+  // the window goes away when you click elsewhere: the microphone goes with it. (The listeners
+  // here are added once and read the latest through a ref: added again on every render, they came
+  // and went with each letter typed.)
+  const latest = useRef({ voice, onKey: (_e: KeyboardEvent) => {} });
+  latest.current.voice = voice;
   useEffect(() => {
-    const away = () => voice.cancel();
+    const away = () => latest.current.voice.cancel();
+    const key = (e: KeyboardEvent) => latest.current.onKey(e);
     window.addEventListener("blur", away);
-    return () => window.removeEventListener("blur", away);
-  }, [voice]);
+    window.addEventListener("keydown", key);
+    return () => {
+      window.removeEventListener("blur", away);
+      window.removeEventListener("keydown", key);
+    };
+  }, []);
 
   const close = () => {
     voice.cancel();
@@ -148,27 +157,23 @@ export default function Quick() {
   };
   const openInApp = () => bridge.quick.toMain({ type: "navigate", to: text.trim() ? `/capture?text=${encodeURIComponent(text.trim())}` : "/capture" });
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      // talking: Esc stops it without sending, Enter waits for what you said
-      if (voice.state !== "idle") {
-        if (e.key === "Escape") (e.preventDefault(), voice.cancel());
-        else if (e.key === "Enter") e.preventDefault();
-        return;
-      }
-      if (e.key === "Escape") {
-        e.preventDefault();
-        if (phase === "review" || phase === "error") setPhase("input");
-        else close();
-      } else if (e.key === "Enter" && !e.shiftKey && !(e.target instanceof HTMLInputElement)) {
-        e.preventDefault();
-        if (phase === "input" || phase === "error") void ask();
-        else if (phase === "review") actions.length ? void save() : setPhase("input");
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  });
+  latest.current.onKey = (e: KeyboardEvent) => {
+    // talking: Esc stops it without sending, Enter waits for what you said
+    if (voice.state !== "idle") {
+      if (e.key === "Escape") (e.preventDefault(), voice.cancel());
+      else if (e.key === "Enter") e.preventDefault();
+      return;
+    }
+    if (e.key === "Escape") {
+      e.preventDefault();
+      if (phase === "review" || phase === "error") setPhase("input");
+      else close();
+    } else if (e.key === "Enter" && !e.shiftKey && !(e.target instanceof HTMLInputElement)) {
+      e.preventDefault();
+      if (phase === "input" || phase === "error") void ask();
+      else if (phase === "review") actions.length ? void save() : setPhase("input");
+    }
+  };
 
   const orb: OrbState = phase === "thinking" || voice.writing ? "thinking" : phase === "saved" ? "done" : phase === "error" ? "error" : text || voice.listening ? "listening" : "idle";
   const chosen = keep.filter(Boolean).length;

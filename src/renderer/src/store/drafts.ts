@@ -5,7 +5,7 @@
 import { create } from "zustand";
 import type { Photo } from "@/lib/images";
 import type { Attachment } from "@/lib/attachments";
-import { useRecords } from "./records";
+import { onSessionReset, useRecords } from "./records";
 
 export type Draft = { text: string; photos: Photo[]; files: Attachment[]; spoken: boolean };
 const EMPTY: Draft = { text: "", photos: [], files: [], spoken: false };
@@ -86,3 +86,10 @@ export const hasDraft = (key: string) => {
   const d = useDrafts.getState().drafts[key];
   return !!d && !isEmpty(d);
 };
+
+// signed out: what was written to that account's assistant goes with it
+onSessionReset(() => {
+  if (timer) clearTimeout(timer);
+  timer = null;
+  useDrafts.setState({ drafts: {}, loaded: false });
+});

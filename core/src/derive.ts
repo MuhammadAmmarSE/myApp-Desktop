@@ -9,10 +9,24 @@ export const sortTodos = (a: Rec<"todo">, b: Rec<"todo">) => {
   const da = a.data.due || "9999-12-31";
   const db = b.data.due || "9999-12-31";
   if (da !== db) return da < db ? -1 : 1;
+  // within a day (or among those with no date), the order you dragged them into; new ones after
+  const ra = typeof a.data.rank === "number" ? a.data.rank : null;
+  const rb = typeof b.data.rank === "number" ? b.data.rank : null;
+  if (ra !== null || rb !== null) {
+    if (ra === null) return 1;
+    if (rb === null) return -1;
+    if (ra !== rb) return ra - rb;
+  }
   if ((a.data.time || "") !== (b.data.time || "")) return (a.data.time || "99") < (b.data.time || "99") ? -1 : 1;
   if (a.data.priority !== b.data.priority) return a.data.priority === "high" ? -1 : 1;
   return a.created_at - b.created_at;
 };
+
+// to-dos dragged into a new order (all on one day, or all with no date): the ranks to save, only
+// for those whose place changed. Spaced out so nothing else has to move when one is added later.
+export const RANK_STEP = 1024;
+export const reorderRanks = (ordered: Rec<"todo">[]): { id: string; rank: number }[] =>
+  ordered.map((t, i) => ({ id: t.id, rank: (i + 1) * RANK_STEP })).filter((r, i) => ordered[i].data.rank !== r.rank);
 
 // the next due date of a repeating to-do after it is done
 export const nextDue = (due: string, repeat: "daily" | "weekly" | "monthly") => {

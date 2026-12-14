@@ -1,5 +1,7 @@
-// The small counts beside the pages: what is late, what is for today, questions waiting.
-import { useMemo } from "react";
+// The small counts beside the pages: what is late, what is for today, questions waiting. Worked out
+// once, here, when one of the lists they're made from changes, a question comes or goes, or the day
+// turns over; the sidebar and the taskbar badge both read the result.
+import { create } from "zustand";
 import { isoDate, nextOccurrence, daysBetween, renewalsDue, dueWords } from "@myapp/core";
 import { useRecords } from "./records";
 import { useOperator } from "./operator";
@@ -7,41 +9,76 @@ import { carHeadsUp } from "@/lib/car";
 import { warrantyHeadsUp } from "@/lib/things";
 import type { BadgeKey } from "@/lib/nav";
 
-export function useBadges(today = isoDate()): Record<BadgeKey, { n: number; tone: "accent" | "danger" | "muted" }> {
-  // only the lists the counts are made from: a note or a money entry changing doesn't count again
-  // (or redraw the sidebar)
-  const todo = useRecords((s) => s.lists.todo);
-  const event = useRecords((s) => s.lists.event);
-  const item = useRecords((s) => s.lists.item);
-  const date = useRecords((s) => s.lists.date);
-  const car = useRecords((s) => s.lists.car);
-  const carLog = useRecords((s) => s.lists.car_log);
-  const thing = useRecords((s) => s.lists.thing);
-  const domain = useRecords((s) => s.lists.domain);
-  const server = useRecords((s) => s.lists.server);
-  const word = useRecords((s) => s.lists.word);
-  const approvals = useOperator((s) => s.approvals.length);
-  return useMemo(() => {
-    const open = todo.filter((t) => !t.data.done);
-    const overdue = open.filter((t) => t.data.due && t.data.due < today).length;
-    const dueToday = open.filter((t) => t.data.due === today).length;
-    const events = event.filter((e) => e.data.date === today).length;
-    const buy = item.filter((i) => !i.data.done && i.data.today && i.data.mode === "store").length;
-    const dates = date.filter((d) => daysBetween(today, nextOccurrence(d.data.month, d.data.day, today)) <= 7).length;
-    const carN = carHeadsUp(car, carLog, today).length;
-    const things = warrantyHeadsUp(thing, today) ? 1 : 0;
-    const renewals = renewalsDue({ domain, server }, today);
-    const words = dueWords(word, today).length;
-    return {
-      today: { n: dueToday + events, tone: "muted" },
-      overdue: { n: overdue || dueToday, tone: overdue ? "danger" : "muted" },
-      buy: { n: buy, tone: "muted" },
-      dates: { n: dates, tone: "accent" },
-      car: { n: carN, tone: "danger" },
-      things: { n: things, tone: "accent" },
-      work: { n: renewals.length, tone: renewals.some((r) => r.days < 0) ? "danger" : "accent" },
-      interests: { n: words, tone: "muted" },
-      approvals: { n: approvals, tone: "danger" },
-    };
-  }, [todo, event, item, date, car, carLog, thing, domain, server, word, approvals, today]);
+export type Badges = Record<BadgeKey, { n: number; tone: "accent" | "danger" | "muted" }>;
+// only the lists the counts are made from: a note or a money entry changing doesn't count again
+// (or redraw the sidebar)
+const KINDS = ["todo", "event", "item", "date", "car", "car_log", "thing", "domain", "server", "word"] as const;
+
+export function countBadges(today: string): Badges {
+  const { lists } = useRecords.getState();
+  const approvals = useOperator.getState().approvals.length;
+  const open = lists.todo.filter((t) => !t.data.done);
+  const overdue = open.filter((t) => t.data.due && t.data.due < today).length;
+  const dueToday = open.filter((t) => t.data.due === today).length;
+  const events = lists.event.filter((e) => e.data.date === today).length;
+  const buy = lists.item.filter((i) => !i.data.done && i.data.today && i.data.mode === "store").length;
+  const dates = lists.date.filter((d) => daysBetween(today, nextOccurrence(d.data.month, d.data.day, today)) <= 7).length;
+  const carN = carHeadsUp(lists.car, lists.car_log, today).length;
+  const things = warrantyHeadsUp(lists.thing, today) ? 1 : 0;
+  const renewals = renewalsDue({ domain: lists.domain, server: lists.server }, today);
+  const words = dueWords(lists.word, today).length;
+  return {
+    today: { n: dueToday + events, tone: "muted" },
+    overdue: { n: overdue || dueToday, tone: overdue ? "danger" : "muted" },
+    buy: { n: buy, tone: "muted" },
+    dates: { n: dates, tone: "accent" },
+    car: { n: carN, tone: "danger" },
+    things: { n: things, tone: "accent" },
+    work: { n: renewals.length, tone: renewals.some((r) => r.days < 0) ? "danger" : "accent" },
+    interests: { n: words, tone: "muted" },
+    approvals: { n: approvals, tone: "danger" },
+  };
+}
+
+export const useBadgeStore = create<{ badges: Badges | null }>(() => ({ badges: null }));
+
+let started = false;
+export function startBadges() {
+  if (started) return;
+  started = true;
+  let today = isoDate();
+  const watched = () => [...KINDS.map((k) => useRecords.getState().lists[k] as unknown), useOperator.getState().approvals.length];
+  let last = watched();
+  const count = () => {
+    const next = countBadges(today);
+    const cur = useBadgeStore.getState().badges;
+    if (!cur || JSON.stringify(cur) !== JSON.stringify(next)) useBadgeStore.setState({ badges: next });
+  };
+  const maybe = () => {
+    const now = watched();
+    if (now.some((x, i) => x !== last[i])) {
+      last = now;
+      count();
+    }
+  };
+  useRecords.subscribe(maybe);
+  useOperator.subscribe(maybe);
+  // past midnight, "today" is another day: one wake a day (the taskbar badge shows even with the
+  // window hidden)
+  const midnight = () => {
+    const n = new Date();
+    const next = new Date(n.getFullYear(), n.getMonth(), n.getDate() + 1, 0, 0, 5).getTime();
+    setTimeout(() => {
+      today = isoDate();
+      count();
+      midnight();
+    }, next - n.getTime());
+  };
+  midnight();
+  count();
+}
+
+// (startBadges runs with the shell; until then, worked out on the spot)
+export function useBadges(): Badges {
+  return useBadgeStore((s) => s.badges) || countBadges(isoDate());
 }

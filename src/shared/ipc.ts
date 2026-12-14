@@ -138,6 +138,8 @@ export interface PickedImage {
 }
 
 export type MicAccess = "granted" | "denied" | "restricted";
+// the computer on battery, or its screen locked: the screens keep still (lib/activity.ts)
+export type PowerState = { battery: boolean; locked: boolean };
 
 export type Identity = { method: "touchid"; ok: boolean; message?: string } | { method: "password" };
 
@@ -193,6 +195,7 @@ export interface Bridge {
   clipboard: { write(text: string): void; read(): Promise<string> };
   // whether this computer lets Redline use the microphone (a Mac asks you the first time)
   mic: { access(): Promise<MicAccess> };
+  power: { state(): Promise<PowerState> };
   quick: {
     open(): void;
     close(): void;
@@ -216,6 +219,7 @@ export interface Bridge {
   on(event: "quick-records", cb: (req: { id: number; text: string }) => void): () => void;
   on(event: "prefs", cb: (p: Prefs) => void): () => void;
   on(event: "shortcut-key", cb: (k: ShortcutKey) => void): () => void;
+  on(event: "power", cb: (p: PowerState) => void): () => void;
 }
 
 // a key pressed while Settings records a shortcut (sent by the main process, which catches it
@@ -256,6 +260,7 @@ export const CH = {
   clipboard: "clipboard:write",
   clipboardRead: "clipboard:read",
   micAccess: "mic:access",
+  power: "power:state",
   quickOpen: "quick:open",
   quickClose: "quick:close",
   quickContext: "quick:context",
@@ -273,4 +278,5 @@ export const CH = {
   evQuickRecords: "ev:quick-records",
   evPrefs: "ev:prefs",
   evShortcutKey: "ev:shortcut-key",
+  evPower: "ev:power",
 } as const;

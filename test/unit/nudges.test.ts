@@ -26,6 +26,9 @@ vi.mock("@/lib/bridge", () => ({
   },
 }));
 vi.mock("@/lib/router", () => ({ navigate: () => {} }));
+// whether the store holds a whole picture of the records (store/sync.ts): played here
+const sync = { settled: true, done: [] as ((ok: boolean) => void)[] };
+vi.mock("@/store/sync", () => ({ storeSettled: () => sync.settled, onSyncDone: (fn: (ok: boolean) => void) => (sync.done.push(fn), () => {}) }));
 
 const { useRecords } = await import("@/store/records");
 const { useSettings } = await import("@/store/settings");
@@ -47,6 +50,7 @@ const restart = async () => {
 
 describe("the app's own check", () => {
   beforeEach(async () => {
+    sync.settled = true;
     disk.records = [todo("tod_gym_0001", "Renew the gym membership", "2026-11-26", { priority: "high" }), todo("tod_mail_0001", "Post the letters", "2026-11-28")];
     disk.meta = {};
     put.mockClear();
@@ -91,6 +95,15 @@ describe("the app's own check", () => {
     runNudgeCheck(NOW + 60000);
     const after = useRecords.getState().byId[late.id] as any;
     expect(after.data.status).toBe("done");
+  });
+
+  it("waits while the store is empty or half pulled (just signed in, or mid-sync), then runs", () => {
+    sync.settled = false;
+    // nothing made, and nothing ended for want of a record that hasn't arrived yet
+    expect(runNudgeCheck(NOW)).toBe(0);
+    expect(nudges().length).toBe(0);
+    sync.settled = true;
+    expect(runNudgeCheck(NOW)).toBeGreaterThan(0);
   });
 
   it("switched off, it makes none", () => {
@@ -143,7 +156,11 @@ describe("what rings", () => {
     disk.records = [assistantNudge("ndg_a_0001", "Water the plants", at(28, 15)), assistantNudge("ndg_b_0001", "Pay the rent", at(28, 16))];
     await restart();
     nudgeDone(useRecords.getState().byId["ndg_a_0001"] as any);
+    // "tomorrow" is counted from the clock: pin it to the test's day (it failed once the real
+    // date moved on past the week the test is set in)
+    vi.useFakeTimers({ toFake: ["Date"], now: NOW });
     const undo = nudgeSnooze(useRecords.getState().byId["ndg_b_0001"] as any, "tomorrow");
+    vi.useRealTimers();
     const list = nudgeAlertList(NOW);
     expect(list.map((a) => a.body)).toEqual(["Pay the rent"]);
     expect(list[0].at).toBeGreaterThan(at(29, 7));

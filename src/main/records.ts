@@ -34,20 +34,25 @@ export function putRecords(recs: StoredRec[]) {
   });
 }
 
+// only what actually changed is written back (a sync that sent nothing writes nothing)
 export function markClean(list: { id: string; updated_at: number }[]) {
   if (!Array.isArray(list)) return;
+  const d = data().get();
+  const clean = list.filter((x) => {
+    const cur = d.records[x?.id];
+    return cur && cur.dirty && cur.updated_at === x.updated_at;
+  });
+  if (!clean.length) return;
   data().update((d) => {
     const records = { ...d.records };
-    for (const x of list) {
-      const cur = records[x?.id];
-      if (cur && cur.dirty && cur.updated_at === x.updated_at) records[x.id] = { ...cur, dirty: 0 };
-    }
+    for (const x of clean) records[x.id] = { ...records[x.id], dirty: 0 };
     return { ...d, records };
   });
 }
 
 export function setMeta(key: string, value: string) {
   if (typeof key !== "string" || key.length > 80) return;
+  if (data().get().meta[key] === String(value)) return;
   data().update((d) => ({ ...d, meta: { ...d.meta, [key]: String(value) } }));
 }
 

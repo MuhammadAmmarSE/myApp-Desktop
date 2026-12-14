@@ -31,14 +31,43 @@ type State = {
   reset: () => void;
 };
 
-const rebuild = (byId: Record<string, Stored>, kinds?: Set<Kind>, prev?: Lists): Lists => {
-  const lists = prev ? { ...prev } : EMPTY_LISTS();
-  const touched = kinds || new Set(Object.keys(lists) as Kind[]);
-  for (const k of touched) if (k in lists) (lists as any)[k] = [];
-  for (const r of Object.values(byId)) if (!r.deleted && touched.has(r.kind) && r.kind in lists) (lists[r.kind] as Rec[]).push(r);
+const rebuild = (byId: Record<string, Stored>): Lists => {
+  const lists = EMPTY_LISTS();
+  for (const r of Object.values(byId)) if (!r.deleted && r.kind in lists) (lists[r.kind] as Rec[]).push(r);
   return lists;
 };
 const countDirty = (byId: Record<string, Stored>) => Object.values(byId).reduce((n, r) => n + (r.dirty ? 1 : 0), 0);
+
+// The lists after some records changed, worked out from the lists of those kinds only (not every
+// record): a changed one keeps its place, a new one goes at the end (as it does in byId), a deleted
+// one leaves. One that comes back after being deleted has an older place in byId, so its kind is
+// rebuilt from byId, to keep the same order a restart would give.
+function nextLists(prev: Lists, before: Record<string, Stored>, byId: Record<string, Stored>, recs: Stored[]): Lists {
+  const lists = { ...prev };
+  const byKind = new Map<Kind, Stored[]>();
+  for (const r of recs) if (r.kind in lists) byKind.set(r.kind, (byKind.get(r.kind) || []).concat(r));
+  for (const [kind, changed] of byKind) {
+    if (changed.some((r) => !r.deleted && before[r.id] && before[r.id].deleted)) {
+      (lists as any)[kind] = Object.values(byId).filter((r) => r.kind === kind && !r.deleted);
+      continue;
+    }
+    const list = (lists[kind] as Rec[]).slice();
+    const at = new Map(list.map((r, i) => [r.id, i]));
+    const gone = new Set<string>();
+    for (const r of changed) {
+      const i = at.get(r.id);
+      if (r.deleted) {
+        if (i !== undefined) gone.add(r.id);
+      } else if (i !== undefined) list[i] = r;
+      else {
+        at.set(r.id, list.length);
+        list.push(r);
+      }
+    }
+    (lists as any)[kind] = gone.size ? list.filter((r) => !gone.has(r.id)) : list;
+  }
+  return lists;
+}
 
 const changeListeners = new Set<() => void>();
 export const onLocalChange = (fn: () => void) => {
@@ -49,12 +78,29 @@ export const onLocalChange = (fn: () => void) => {
 };
 const changed = () => changeListeners.forEach((fn) => fn());
 
+// Sign-out, or another account signed in: everything here belongs to the account that's gone.
+// The generation tells a sync that started before it not to write anything afterwards.
+let generation = 0;
+export const sessionGeneration = () => generation;
+const resetListeners = new Set<() => void>();
+export const onSessionReset = (fn: () => void) => {
+  resetListeners.add(fn);
+  return () => {
+    resetListeners.delete(fn);
+  };
+};
+
 export const useRecords = create<State>((set, get) => {
+  // a change costs what it touches: the lists of its kinds, and the count moved by what it changed
   const save = (recs: Stored[]) => {
-    const byId = { ...get().byId };
-    for (const r of recs) byId[r.id] = r;
-    const kinds = new Set(recs.map((r) => r.kind));
-    set({ byId, lists: rebuild(byId, kinds, get().lists), dirtyCount: countDirty(byId) });
+    const st = get();
+    const byId = { ...st.byId };
+    let dirtyCount = st.dirtyCount;
+    for (const r of recs) {
+      dirtyCount += (r.dirty ? 1 : 0) - (byId[r.id]?.dirty ? 1 : 0);
+      byId[r.id] = r;
+    }
+    set({ byId, lists: nextLists(st.lists, st.byId, byId, recs), dirtyCount });
     void bridge.db.put(recs as unknown as StoredRec[]);
   };
   return {
@@ -113,24 +159,37 @@ export const useRecords = create<State>((set, get) => {
       }
       if (take.length) save(take);
     },
+    // The server has these copies. "dirty" is the store's own note of what's still to send: nothing
+    // draws it, so it's changed on the record itself, which stays the same object in byId and in
+    // the lists. A change reaching the server then redraws nothing (only the count of changes to
+    // send moves), and the lists never hold a copy that byId has replaced.
     markClean: (list) => {
-      const byId = { ...get().byId };
-      let n = 0;
+      const byId = get().byId;
+      const sent: { id: string; updated_at: number }[] = [];
       for (const r of list) {
         const cur = byId[r.id];
         if (cur && cur.dirty && cur.updated_at === r.updated_at) {
-          byId[r.id] = { ...cur, dirty: 0 };
-          n++;
+          cur.dirty = 0;
+          sent.push(r);
         }
       }
-      if (n) set({ byId, dirtyCount: countDirty(byId) });
-      void bridge.db.markClean(list);
+      if (!sent.length) return;
+      set({ dirtyCount: Math.max(0, get().dirtyCount - sent.length) });
+      void bridge.db.markClean(sent);
     },
     setMeta: (key, value) => {
+      if (get().meta[key] === value) return;
       set({ meta: { ...get().meta, [key]: value } });
       void bridge.db.setMeta(key, value);
     },
-    reset: () => set({ byId: {}, lists: EMPTY_LISTS(), dirtyCount: 0 }),
+    // the same as the main process's wipe: the records and their facts go, this computer's
+    // settings stay
+    reset: () => {
+      generation++;
+      const settings = get().meta.settings;
+      set({ byId: {}, lists: EMPTY_LISTS(), dirtyCount: 0, meta: settings ? { settings } : {} });
+      resetListeners.forEach((fn) => fn());
+    },
   };
 });
 

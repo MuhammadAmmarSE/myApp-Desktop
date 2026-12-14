@@ -59,7 +59,8 @@ const HELD_SHOWN = 4;
 
 export default function Today() {
   const nudges = useNudges();
-  const nowMs = useNow(30000);
+  // the shared minute clock: "in 5 min" and the day's line move with the real minute
+  const nowMs = useNow(60000);
   const now = new Date(nowMs);
   const today = isoDate(now);
   const todos = useList("todo");

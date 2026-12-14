@@ -2,19 +2,21 @@
 // while the AI thinks, draws a tick when something is saved, and turns red when it can't help.
 // Drawn in SVG from the theme's orb colours, so it matches every theme; still with calm motion.
 //
-// Nothing here runs on its own: the moons' clock stops once they have come to rest, and every
-// movement waits while the window is behind another one (lib/activity.ts). An SVG animates on the
-// main thread, frame by frame, and redraws the glass over it, so an orb that never stops makes
-// the whole window work all the time.
+// Nothing here runs on its own: the moons' clock stops once they have come to rest (after a save
+// they slow to a stop under the tick), and every movement holds still unless you're using the
+// window on mains power (lib/activity.ts: in front, used in the last minute, not on battery). An
+// SVG animates on the main thread, frame by frame, and redraws the glass over it, so an orb that
+// never stops makes the whole window work all the time.
 import { useEffect, useId, useRef } from "react";
 import { AnimatePresence, motion, useMotionValue, useTransform, type MotionValue } from "motion/react";
 import { useReduced } from "@/theme";
-import { useWindowActive } from "@/lib/activity";
+import { useAmbient } from "@/lib/activity";
 
 export type OrbState = "idle" | "listening" | "thinking" | "done" | "error";
 
-// seconds per turn of the moons; 0 = they slow to a stop
-const SPIN: Record<OrbState, number> = { idle: 0, listening: 22, thinking: 3.2, done: 30, error: 0 };
+// seconds per turn of the moons; 0 = they slow to a stop (done too: the tick is the news, and a
+// save left on screen mustn't keep the window drawing)
+const SPIN: Record<OrbState, number> = { idle: 0, listening: 22, thinking: 3.2, done: 0, error: 0 };
 
 export function Orb({ size = 220, state = "idle", className }: { size?: number; state?: OrbState; className?: string }) {
   const id = useId().replace(/:/g, "");
@@ -29,8 +31,8 @@ export function Orb({ size = 220, state = "idle", className }: { size?: number; 
   const small = size < 90;
   const line = (units: number, minPx: number) => Math.max(units, minPx * px);
   const dots = Array.from({ length: small ? 6 : 14 }, (_, i) => i);
-  const windowActive = useWindowActive();
-  const live = !reduced && windowActive;
+  const ambient = useAmbient();
+  const live = !reduced && ambient;
   // breathing and drifting: only while it listens or thinks
   const moving = live && (state === "listening" || state === "thinking");
   // one clock for the moons: the speed eases toward the state's, so they never jump, and the clock

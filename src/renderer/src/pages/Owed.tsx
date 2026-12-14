@@ -148,7 +148,7 @@ export default function Owed({ params }: { params: Record<string, string> }) {
             <Card>
               <CardTitle title="What happened" icon={Banknote} sub={`${(d.moves || []).length + 1} ${(d.moves || []).length ? "entries" : "entry"}`} />
               <div className="-mx-2 flex flex-col" data-testid="owed-steps">
-                <StepLine title={loan ? "Lent" : "Given to keep"} detail={[dayWord(d.date), d.account ? `from ${ACCOUNT_WORD[d.account]}` : ""].filter(Boolean).join(" · ")} amount={fmt(d.amount)} into={false} />
+                <StepLine title={loan ? "Lent" : "Given to keep"} detail={[dayWord(d.date), d.account ? `from ${ACCOUNT_WORD[d.account]}` : ""].filter(Boolean).join(" · ")} amount={fmt(d.amount)} into={false} first last={!(d.moves || []).length} />
                 {(d.moves || []).map((m, index) => {
                   const word = owedMoveWord(d.type, m.type);
                   const takeBack = () => toast.undo(`Removed the step: ${word.toLowerCase()} ${fmt(m.amount)}`, takeStepBack(rec.id, index));
@@ -160,6 +160,7 @@ export default function Owed({ params }: { params: Record<string, string> }) {
                       detail={[dayWord(m.date), m.account ? `${m.type === "back" ? "to" : "from"} ${ACCOUNT_WORD[m.account]}` : "", m.note].filter(Boolean).join(" · ")}
                       amount={fmt(m.amount)}
                       into={m.type === "back"}
+                      last={index === (d.moves || []).length - 1}
                       takeBack={takeBack}
                       onContext={(ev) => ctx(ev, [{ label: "Take it back", icon: RotateCcw, danger: true, onSelect: takeBack }])}
                     />
@@ -174,10 +175,13 @@ export default function Owed({ params }: { params: Record<string, string> }) {
   );
 }
 
-function StepLine({ move, title, detail, amount, into, takeBack, onContext }: { move?: OwedMove; title: string; detail: string; amount: string; into: boolean; takeBack?: () => void; onContext?: (ev: React.MouseEvent) => void }) {
+// the steps are joined by a line through their icons: one story, read top to bottom
+function StepLine({ move, title, detail, amount, into, first, last, takeBack, onContext }: { move?: OwedMove; title: string; detail: string; amount: string; into: boolean; first?: boolean; last?: boolean; takeBack?: () => void; onContext?: (ev: React.MouseEvent) => void }) {
   const Icon = !move ? Banknote : move.type === "back" ? ArrowDownLeft : move.type === "forgave" ? HandHeart : Plus;
   return (
-    <div className={clsx("group flex items-center gap-3 rounded-[10px] px-2 py-2", takeBack && "hover:bg-hover")} onContextMenu={onContext} data-owed-step={move ? move.type : "start"}>
+    <div className={clsx("group relative flex items-center gap-3 rounded-[10px] px-2 py-2", takeBack && "hover:bg-hover")} onContextMenu={onContext} data-owed-step={move ? move.type : "start"}>
+      {!first && <span aria-hidden className="absolute left-6 top-0 h-[calc(50%-16px)] w-[2px] -translate-x-1/2 rounded-full bg-line" />}
+      {!last && <span aria-hidden className="absolute bottom-0 left-6 h-[calc(50%-16px)] w-[2px] -translate-x-1/2 rounded-full bg-line" />}
       <span className={clsx("grid h-8 w-8 shrink-0 place-items-center rounded-[9px]", into ? "bg-[color-mix(in_srgb,var(--c-success)_15%,transparent)] text-success" : "bg-accent-soft text-accent-text")}>
         <Icon size={15} />
       </span>

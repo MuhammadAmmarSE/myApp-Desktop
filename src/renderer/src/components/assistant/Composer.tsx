@@ -21,6 +21,7 @@ import { useTalkKeys, useTalkTarget } from "@/lib/talk";
 import { MicButton, MicLevel } from "./Voice";
 import { PhotoEditor } from "./PhotoEditor";
 import { useDrafts } from "@/store/drafts";
+import { opens } from "@/theme/motion";
 
 // autoListen: start listening as soon as it's shown (the talk shortcut opened it). listenNow: a
 // new value listens again, quietly (your reply, after an answer was read aloud).
@@ -207,7 +208,7 @@ export function Composer({
       >
         <AnimatePresence initial={false}>
           {(photos.length > 0 || files.length > 0 || reading) && (
-            <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }} className="overflow-hidden">
+            <motion.div {...opens} className="overflow-hidden">
               <div className="flex gap-2 px-3 pt-3">
                 {photos.map((p, i) => (
                   <div key={p.id} className="group relative">
@@ -305,7 +306,7 @@ export function Composer({
             aria-label="Send"
             onClick={() => void send()}
             disabled={busy || reading || hearing || (!text.trim() && !photos.length && !files.length)}
-            className="mb-0.5 grid h-9 w-9 shrink-0 place-items-center rounded-[11px] accent-grad text-on-accent shadow-[var(--shadow-glow)] transition-[opacity,transform] hover:scale-[1.04] active:scale-95 disabled:scale-100 disabled:opacity-40"
+            className="mb-0.5 grid h-9 w-9 shrink-0 place-items-center rounded-[11px] accent-grad text-on-accent shadow-[var(--shadow-glow)] press [--sink:0.9] disabled:opacity-40"
             data-testid="send"
           >
             {busy ? <Spin size={16} /> : <ArrowUp size={18} strokeWidth={2.4} />}

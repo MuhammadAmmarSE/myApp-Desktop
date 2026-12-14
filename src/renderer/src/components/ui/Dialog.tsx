@@ -1,5 +1,6 @@
 // Dialogs (in the middle, for a question or a short form) and drawers (from the right, for editing
-// something while the page stays in view). Escape closes the top one; Tab stays inside it; focus
+// something while the page stays in view). Behind a dialog the page dims most of the way, so the
+// question is the one thing to look at; behind a drawer less, since the page is still of use. Escape closes the top one; Tab stays inside it; focus
 // goes back where it was when it closes.
 import { create } from "zustand";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -82,7 +83,7 @@ export function Dialog({
       {open && (
         <div className="fixed inset-0 z-[120] flex items-start justify-center overflow-y-auto px-6 pb-10 pt-[12vh]">
           <motion.div
-            className="fixed inset-0 bg-black/45 backdrop-blur-[3px]"
+            className="fixed inset-0 bg-[var(--scrim)] backdrop-blur-[3px]"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0, transition: { duration: 0.15 } }}
@@ -163,7 +164,7 @@ export function Drawer({
     <AnimatePresence>
       {open && (
         <div className="fixed inset-0 z-[110]" style={{ top: "var(--titlebar-h)" }}>
-          <motion.div className="absolute inset-0 bg-black/30" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }} onMouseDown={onClose} />
+          <motion.div className="absolute inset-0 bg-[var(--scrim-soft)]" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }} onMouseDown={onClose} />
           <motion.aside
             ref={box}
             role="dialog"

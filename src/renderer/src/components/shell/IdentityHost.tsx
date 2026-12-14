@@ -1,5 +1,5 @@
 // The password check before approving a step, where the computer has no fingerprint reader.
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { KeyRound } from "lucide-react";
 import { Button, Dialog, Input } from "@/components/ui";
 import { useIdentityAsk } from "@/lib/identity";
@@ -12,14 +12,18 @@ export function IdentityHost() {
   const [pw, setPw] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  useEffect(() => {
-    if (ask) {
-      setPw("");
-      setError("");
-      setBusy(false);
-    }
-  }, [ask]);
+  // A new question starts empty before it's drawn (not in an effect after: the field showed the
+  // last password for a moment, and anything typed then was wiped as it emptied)
+  const [shown, setShown] = useState(ask);
+  if (ask !== shown) {
+    setShown(ask);
+    setPw("");
+    setError("");
+    setBusy(false);
+  }
   const done = (ok: boolean) => {
+    // the password isn't kept once it's been used or the question is closed
+    setPw("");
     ask?.resolve(ok);
     useIdentityAsk.setState({ ask: null });
   };
