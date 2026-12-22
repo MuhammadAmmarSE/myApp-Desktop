@@ -4,10 +4,14 @@
 // hears about it. What you decided is kept here until the server has it, so a change can't be
 // saved twice, even after a restart or while offline. (The phone's lib/proposals.ts does the same.)
 import { create } from "zustand";
-import { cleanChange, isoDate, newRecordData, nextPotColor, updatedRecordData, type Change, type ProposalItem, type Rec } from "@myapp/core";
+import { cleanChange, daysBetween, isoDate, newRecordData, nextPotColor, updatedRecordData, type Change, type Kind, type ProposalItem, type Rec } from "@myapp/core";
 import { movePot } from "@/lib/pots";
 import { buyTogether } from "@/lib/purchase";
 import { owedStep } from "@/lib/owed";
+import { saveCarLog } from "@/lib/car";
+import { saveThing } from "@/lib/things";
+import { saveWorkLog } from "@/lib/work";
+import { gotWish } from "@/lib/interests";
 import { api } from "@/lib/api";
 import { onSessionReset, useRecords } from "@/store/records";
 import { useSettings } from "@/store/settings";
@@ -82,6 +86,45 @@ export function decisionsOf(runId: number, p: ProposalItem, pending: Record<stri
   return out;
 }
 
+// Kinds whose form also keeps Money in step (a car's cost, a recent purchase, a payment): a card
+// saves them the way the form does, so the assistant's records match ones made by hand.
+const LINKED = new Set<Kind>(["car_log", "thing", "work_log"]);
+
+function saveLinked(kind: Kind, prev: Rec | null, data: any): string {
+  const s = useRecords.getState();
+  if (kind === "car_log") {
+    const car = data.car_id ? (s.byId[data.car_id] as Rec<"car"> | undefined) : undefined;
+    return saveCarLog(prev as Rec<"car_log"> | null, data, car && !car.deleted ? car.data.name : "");
+  }
+  if (kind === "thing") {
+    // a purchase from long ago would land in an old month: only a recent one goes into Money (as the form)
+    const recent = !data.bought_on || daysBetween(data.bought_on, isoDate()) <= 31;
+    return saveThing(prev as Rec<"thing"> | null, data, prev ? !!(prev.data as any).money_id : recent);
+  }
+  const project = data.project_id ? (s.byId[data.project_id] as Rec<"project"> | undefined) : undefined;
+  return saveWorkLog(prev as Rec<"work_log"> | null, data, prev ? !!(prev.data as any).money_id : data.type === "payment", project && !project.deleted ? project.data.name : "");
+}
+
+// what puts these records back as they are now: created ones go, changed or deleted ones return
+function undoTo(ids: (string | null | undefined)[]): (more?: (string | null | undefined)[]) => () => void {
+  const s = useRecords.getState();
+  const before = new Map<string, Rec | null>();
+  for (const id of ids) if (id && !before.has(id)) before.set(id, s.byId[id] ? { ...s.byId[id] } : null);
+  return (more = []) => {
+    for (const id of more) if (id && !before.has(id)) before.set(id, null);
+    return () => {
+      const st = useRecords.getState();
+      for (const [id, was] of before) {
+        const cur = st.byId[id];
+        if (!was || was.deleted) {
+          if (cur && !cur.deleted) st.remove(id);
+        } else st.restore(was);
+      }
+    };
+  };
+}
+const moneyOf = (id: string) => ((useRecords.getState().byId[id]?.data as any)?.money_id as string | null | undefined) ?? null;
+
 // one change, saved: { ok, id, undo } or why it couldn't be. Capture and Quick capture use it too,
 // for a change or a delete of something you already have
 export function applyChange(change: Change): { ok: true; id: string; undo: () => void } | { ok: false; why: string } {
@@ -95,7 +138,13 @@ export function applyChange(change: Change): { ok: true; id: string; undo: () =>
   if ("error" in c) return { ok: false, why: c.error.replace(/\(find it first\)/, "(it may have been deleted)") };
   const ch = c.change;
   if (ch.op === "create") {
-    const rec = s.create(ch.kind, newRecordData(ch, { currency: useSettings.getState().currency, today, potColor: nextPotColor(s.lists.pot as Rec<"pot">[]) }));
+    const data = newRecordData(ch, { currency: useSettings.getState().currency, today, potColor: nextPotColor(s.lists.pot as Rec<"pot">[]) });
+    if (LINKED.has(ch.kind)) {
+      const id = saveLinked(ch.kind, null, data);
+      const undo = undoTo([])([id, moneyOf(id)]);
+      return { ok: true, id, undo };
+    }
+    const rec = s.create(ch.kind, data);
     return { ok: true, id: rec.id, undo: () => useRecords.getState().remove(rec.id) };
   }
   // money moved between pots: kept on one of them
@@ -117,10 +166,39 @@ export function applyChange(change: Change): { ok: true; id: string; undo: () =>
     return { ok: true, id: ch.id, undo: owedStep(ch.id, ch.step, ch.amount, { date: ch.date, note: ch.note }) };
   }
   const was = s.byId[ch.id] as Rec;
+  if (ch.op === "update" && LINKED.has(ch.kind)) {
+    const snap = undoTo([ch.id, moneyOf(ch.id)]);
+    saveLinked(ch.kind, was, updatedRecordData(ch.kind, was.data, ch.set));
+    return { ok: true, id: ch.id, undo: snap([moneyOf(ch.id)]) };
+  }
+  // got something on the wishlist: in Money and My things too, as swiping it does
+  if (ch.op === "update" && ch.kind === "wish" && ch.set.got === true && !(was.data as any).got) {
+    const before = was.data;
+    const { got: _got, got_on: _on, ...rest } = ch.set as Record<string, unknown>;
+    if (Object.keys(rest).length) s.update(ch.id, () => updatedRecordData(ch.kind, before, rest));
+    const fresh = useRecords.getState().byId[ch.id] as Rec<"wish">;
+    const undoGot = gotWish(fresh, { money: !!fresh.data.price, thing: true });
+    return {
+      ok: true,
+      id: ch.id,
+      undo: () => {
+        undoGot();
+        useRecords.getState().update(ch.id, () => before as any);
+      },
+    };
+  }
   if (ch.op === "update") {
     const before = was.data;
     s.update(ch.id, () => updatedRecordData(ch.kind, before, ch.set));
     return { ok: true, id: ch.id, undo: () => useRecords.getState().update(ch.id, () => before as any) };
+  }
+  // a car's cost, a purchase or a payment goes with its entry in Money, as deleting it on its screen does
+  const linkedMoney = LINKED.has(ch.kind) ? moneyOf(ch.id) : null;
+  if (linkedMoney && useRecords.getState().byId[linkedMoney] && !useRecords.getState().byId[linkedMoney].deleted) {
+    const snap = undoTo([ch.id, linkedMoney]);
+    s.remove(ch.id);
+    s.remove(linkedMoney);
+    return { ok: true, id: ch.id, undo: snap() };
   }
   s.remove(ch.id);
   return { ok: true, id: ch.id, undo: () => useRecords.getState().restore(Object.assign({}, was, { deleted: 0 as const })) };

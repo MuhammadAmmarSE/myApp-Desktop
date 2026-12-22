@@ -22,7 +22,7 @@ const answer = vi.fn();
 vi.mock("@/lib/api", () => ({ api: (...args: unknown[]) => answer(...args) }));
 
 const { useRecords } = await import("@/store/records");
-const { useProposals, decisionsOf, flush } = await import("@/lib/proposals");
+const { useProposals, decisionsOf, flush, applyChange } = await import("@/lib/proposals");
 
 const card = (over: Partial<ProposalItem> = {}): ProposalItem => ({ id: "call_a", changes: [], dropped: [], decided: {}, ...over });
 const shown = (p: ProposalItem) => decisionsOf(7, p, useProposals.getState().pending);
@@ -66,5 +66,67 @@ describe("a card's decisions", () => {
     await flush(7, "call_a");
     expect(useProposals.getState().pending["7:call_a"]).toBeUndefined();
     expect(shown(card())[0]).toBeUndefined();
+  });
+});
+
+// A record made from a card is saved the way its form saves it: a car's cost, a recent purchase and
+// a payment are in Money too, deleting one takes its Money entry with it, and Undo puts it all back.
+describe("cards keep Money in step", () => {
+  beforeEach(async () => {
+    useRecords.setState({ ready: false } as any);
+    await useRecords.getState().load();
+  });
+  const live = (kind: string) => (useRecords.getState().lists as any)[kind].filter((r: any) => !r.deleted);
+  const today = new Date().toISOString().slice(0, 10);
+
+  it("a fill-up from a card is an expense in Money, and Undo takes both back", () => {
+    const car = useRecords.getState().create("car", { name: "Corolla", odometer: 1000 } as any);
+    const r = applyChange({ op: "create", kind: "car_log", data: { car_id: car.id, type: "fuel", date: today, amount: 5000, litres: 20 } } as any);
+    expect(r.ok).toBe(true);
+    const log = useRecords.getState().byId[(r as any).id] as any;
+    const m = useRecords.getState().byId[log.data.money_id] as any;
+    expect(m.data).toMatchObject({ type: "expense", amount: 5000, category: "Fuel" });
+    expect(m.data.note).toContain("Corolla");
+    // changing the cost on a card changes the expense
+    const u = applyChange({ op: "update", kind: "car_log", id: log.id, set: { amount: 6000 } } as any);
+    expect(u.ok).toBe(true);
+    expect((useRecords.getState().byId[log.data.money_id] as any).data.amount).toBe(6000);
+    (u as any).undo();
+    expect((useRecords.getState().byId[log.data.money_id] as any).data.amount).toBe(5000);
+    (r as any).undo();
+    expect(live("car_log")).toHaveLength(0);
+    expect(live("money")).toHaveLength(0);
+  });
+
+  it("a recent purchase goes into Money, one from long ago doesn't; a payment is income", () => {
+    const now = applyChange({ op: "create", kind: "thing", data: { name: "Phone", category: "Phone", price: 150000, bought_on: today } } as any);
+    const old = applyChange({ op: "create", kind: "thing", data: { name: "TV", category: "Electronics", price: 80000, bought_on: "2022-03-01" } } as any);
+    const phone = useRecords.getState().byId[(now as any).id] as any;
+    expect((useRecords.getState().byId[phone.data.money_id] as any).data).toMatchObject({ type: "expense", amount: 150000, category: "Gadgets" });
+    expect((useRecords.getState().byId[(old as any).id] as any).data.money_id).toBeNull();
+    const project = useRecords.getState().create("project", { name: "Shop site", status: "active" } as any);
+    const pay = applyChange({ op: "create", kind: "work_log", data: { project_id: project.id, type: "payment", date: today, amount: 30000 } } as any);
+    const log = useRecords.getState().byId[(pay as any).id] as any;
+    expect((useRecords.getState().byId[log.data.money_id] as any).data).toMatchObject({ type: "income", amount: 30000, category: "Freelance" });
+    // deleting it on a card takes its income too; Undo brings both
+    const del = applyChange({ op: "delete", kind: "work_log", id: log.id } as any);
+    expect(del.ok).toBe(true);
+    expect(useRecords.getState().byId[log.data.money_id].deleted).toBeTruthy();
+    (del as any).undo();
+    expect(useRecords.getState().byId[log.id].deleted).toBeFalsy();
+    expect(useRecords.getState().byId[log.data.money_id].deleted).toBeFalsy();
+  });
+
+  it("getting a wish from a card files it in Money and My things", () => {
+    const wish = useRecords.getState().create("wish", { name: "Headphones", price: 9000, priority: "normal" } as any);
+    const r = applyChange({ op: "update", kind: "wish", id: wish.id, set: { got: true } } as any);
+    expect(r.ok).toBe(true);
+    const w = useRecords.getState().byId[wish.id] as any;
+    expect(w.data.got).toBe(true);
+    expect((useRecords.getState().byId[w.data.money_id] as any).data.amount).toBe(9000);
+    expect((useRecords.getState().byId[w.data.thing_id] as any).data.name).toBe("Headphones");
+    (r as any).undo();
+    expect((useRecords.getState().byId[wish.id] as any).data.got).toBeFalsy();
+    expect(live("thing")).toHaveLength(0);
   });
 });

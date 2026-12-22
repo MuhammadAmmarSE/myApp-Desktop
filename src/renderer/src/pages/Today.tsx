@@ -11,23 +11,17 @@ import {
   Cake,
   CalendarDays,
   CalendarHeart,
-  CarFront,
   CheckSquare,
   Clock,
   Copy,
-  Globe,
   HandCoins,
-  Languages,
   Plus,
-  ShieldCheck,
   ShoppingCart,
   Sparkles,
-  TrendingDown,
-  TrendingUp,
   Wallet,
   type LucideIcon,
 } from "lucide-react";
-import { addDays, briefLine, dueWords, countdown, dayProgress, dayTimeline, dueBy, greeting, isOpenTodo, isoDate, moneyPace, monthTotals, nextUp, partOfDay, sortTodos, todoProgress, upcoming, WEEKDAYS_LONG, type TimelineItem } from "@myapp/core";
+import { addDays, briefLine, countdown, dayProgress, dayTimeline, dueBy, greeting, isOpenTodo, isoDate, moneyPace, monthTotals, nextUp, partOfDay, sortTodos, todoProgress, upcoming, WEEKDAYS_LONG, type TimelineItem } from "@myapp/core";
 import { Button, Card, CardTitle, Empty, IconButton, Page, ProgressRing, CountUp, Pulse, Tag, toast } from "@/components/ui";
 import { Sparkline } from "@/components/charts";
 import { ItemRow, TodoRow, toggleTodo } from "@/components/rows";
@@ -35,13 +29,10 @@ import { useList, useRecords } from "@/store/records";
 import { useSettings } from "@/store/settings";
 import { useAuth } from "@/store/auth";
 import { edit } from "@/store/ui";
-import { carHeadsUp } from "@/lib/car";
-import { warrantyHeadsUp } from "@/lib/things";
-import { workHeadsUp } from "@/lib/work";
+import { attentionHref, attentionIcon, attentionText, useAttention } from "@/lib/attention";
+import { useSync } from "@/store/sync";
 import { useFunds } from "@/lib/funds";
 import { FundLine } from "@/components/funds/FundLine";
-import { useOwed } from "@/lib/owed";
-import { isInbox } from "@/lib/inbox";
 import { useNudges } from "@/lib/nudges";
 import { NudgeCard } from "@/components/NudgeCard";
 import { useNow } from "@/lib/clock";
@@ -50,12 +41,13 @@ import { bridge, modKey } from "@/lib/bridge";
 import { compact, money, MONTHS_LONG, time12 } from "@/lib/format";
 import { rise } from "@/theme/motion";
 
-type Heads = { key: string; icon: LucideIcon; text: string; tone: "danger" | "warn" | "accent" | "success"; to: string };
-const TONE: Record<Heads["tone"], string> = { danger: "var(--c-danger)", warn: "var(--c-warn)", accent: "var(--c-accent)", success: "var(--c-success)" };
+const TONE: Record<"danger" | "warn" | "accent" | "success", string> = { danger: "var(--c-danger)", warn: "var(--c-warn)", accent: "var(--c-accent)", success: "var(--c-success)" };
 const UP_ICON: Record<string, LucideIcon> = { date: Cake, event: CalendarDays, reminder: BellRing };
 
 // open hisaabs listed on Today; the rest are a click away in Money
 const HELD_SHOWN = 4;
+// heads-up rows before "Show more"
+const HEADS_SHOWN = 6;
 
 export default function Today() {
   const nudges = useNudges();
@@ -71,13 +63,6 @@ export default function Today() {
   const reminders = useList("reminder");
   const people = useList("person");
   const clips = useList("clip");
-  const cars = useList("car");
-  const carLogs = useList("car_log");
-  const things = useList("thing");
-  const domains = useList("domain");
-  const servers = useList("server");
-  const words = useList("word");
-  const notes = useList("note");
   const currency = useSettings((s) => s.currency);
   const name = useSettings((s) => s.name) || useAuth((s) => s.user?.name) || "";
   const [text, setText] = useState("");
@@ -106,31 +91,14 @@ export default function Today() {
   }, [money_, today, currency]);
 
   const funds = useFunds();
-  const owed = useOwed();
-  const heads = useMemo(() => {
-    const out: Heads[] = [];
-    const late = todos.filter((t) => !t.data.done && t.data.due && t.data.due < today).length;
-    if (late) out.push({ key: "late", icon: AlarmClock, text: `${late} to-do${late === 1 ? "" : "s"} overdue`, tone: "danger", to: "/todos?view=late" });
-    for (const h of carHeadsUp(cars, carLogs, today).slice(0, 2)) out.push({ key: `car-${h.what}-${h.car}`, icon: CarFront, text: `${h.car}: ${h.words}`, tone: h.days != null && h.days < 0 ? "danger" : "warn", to: "/car" });
-    const w = warrantyHeadsUp(things, today);
-    if (w) out.push({ key: "warranty", icon: ShieldCheck, text: `${w.name} warranty ${w.days === 0 ? "ends today" : `ends in ${w.days} days`}`, tone: "warn", to: "/things" });
-    const renew = workHeadsUp(domains, servers, today);
-    if (renew) out.push({ key: "renew", icon: Globe, text: renew, tone: /expired|was due/.test(renew) ? "danger" : "warn", to: "/work" });
-    const toGo = dueWords(words, today).length;
-    if (toGo >= 5) out.push({ key: "words", icon: Languages, text: `${toGo} words to go over`, tone: "accent", to: "/interests?tab=words" });
-    const waiting = notes.filter(isInbox);
-    if (waiting.length) out.push({ key: "inbox", icon: Sparkles, text: waiting.length === 1 ? "A note saved offline is waiting for the AI" : `${waiting.length} notes saved offline are waiting for the AI`, tone: "accent", to: "/notes" });
-    const soon = coming.find((u) => u.kind === "date" && u.days <= 3);
-    if (soon) out.push({ key: "date", icon: CalendarHeart, text: `${soon.title} ${soon.days === 0 ? "today" : soon.days === 1 ? "tomorrow" : `in ${soon.days} days`}`, tone: "accent", to: "/people" });
-    // someone's money, everything bought: give back what's left, or settle what you spent over
-    // money you lent, past the day they said they'd pay it back
-    for (const o of owed.open.filter((r) => r.overdue).slice(0, 2)) out.push({ key: `owed-${o.rec.id}`, icon: HandCoins, text: `${o.rec.data.who} hasn't paid back ${money(o.left, o.rec.data.currency || currency)} yet`, tone: "warn", to: `/owed/${o.rec.id}` });
-    if (pace.change != null && pace.now > 0 && Math.abs(pace.change) >= 0.15) {
-      const pct = Math.round(Math.abs(pace.change) * 100);
-      out.push({ key: "pace", icon: pace.change > 0 ? TrendingUp : TrendingDown, text: `Spending ${pace.change > 0 ? "up" : "down"} ${pct}% on last month so far`, tone: pace.change > 0 ? "warn" : "success", to: "/money" });
-    }
-    return out;
-  }, [todos, cars, carLogs, things, domains, servers, words, notes, coming, pace, owed, currency, today]);
+  // what needs attention, from every part of the app, ranked by core (the same list the phone and
+  // the assistant use); what the nudge card shows isn't said twice
+  const offline = useSync((s) => s.offline);
+  const attn = useAttention(today, nowMs, currency, !offline, nudges.due[0]?.data.related_ids);
+  const [allHeads, setAllHeads] = useState(false);
+  // open hisaabs have their own card (Held for others): not said twice
+  const heads = useMemo(() => attn.items.filter((it) => it.area !== "hisaab"), [attn]);
+  const shownHeads = allHeads ? heads : heads.slice(0, HEADS_SHOWN);
 
   const brief = briefLine({ next: next ? { title: next.item.title, when: countdown(next.inMs) } : null, open: progress.open, done: progress.done, heads: heads.length });
   const part = partOfDay(nowMs);
@@ -386,15 +354,28 @@ export default function Today() {
                   <Card>
                     <CardTitle title="Heads-up" icon={AlarmClock} />
                     <div className="-mx-1 flex flex-col gap-1">
-                      {heads.map((h) => (
-                        <button key={h.key} type="button" onClick={() => navigate(h.to)} className="flex items-center gap-3 rounded-[10px] px-2 py-2 text-left hover:bg-hover">
-                          <span className="grid h-8 w-8 shrink-0 place-items-center rounded-[9px]" style={{ background: `color-mix(in srgb, ${TONE[h.tone]} 15%, transparent)`, color: TONE[h.tone] }}>
-                            <h.icon size={15} />
-                          </span>
-                          <span className="min-w-0 flex-1 truncate text-[13px]">{h.text}</span>
-                          <ArrowRight size={14} className="shrink-0 text-text3" />
+                      {shownHeads.map((h) => {
+                        const Icon = attentionIcon(h);
+                        const text = attentionText(h);
+                        return (
+                          <button key={h.key} type="button" onClick={() => navigate(attentionHref(h.open))} title={h.detail ? `${text} · ${h.detail}` : text} className="flex items-center gap-3 rounded-[10px] px-2 py-2 text-left hover:bg-hover">
+                            <span className="grid h-8 w-8 shrink-0 place-items-center rounded-[9px]" style={{ background: `color-mix(in srgb, ${TONE[h.tone]} 15%, transparent)`, color: TONE[h.tone] }}>
+                              <Icon size={15} />
+                            </span>
+                            <span className="min-w-0 flex-1">
+                              <span className="block truncate text-[13px]">{text}</span>
+                              {h.detail && h.area !== "car" && !(h.area === "todo" && h.ids.length === 1) && h.area !== "timer" ? <span className="block truncate text-[12px] text-text3">{h.detail}</span> : null}
+                            </span>
+                            <ArrowRight size={14} className="shrink-0 text-text3" />
+                          </button>
+                        );
+                      })}
+                      {heads.length > HEADS_SHOWN && (
+                        <button type="button" onClick={() => setAllHeads((v) => !v)} className="rounded-[10px] px-2 py-1.5 text-left text-[12px] text-text3 hover:bg-hover hover:text-text">
+                          {allHeads ? "Show fewer" : `Show ${heads.length - HEADS_SHOWN} more`}
                         </button>
-                      ))}
+                      )}
+                      {attn.held > 0 && !allHeads && <p className="px-2 pt-1 text-[12px] text-text3">A full day: practice can wait for tomorrow.</p>}
                     </div>
                   </Card>
                 </motion.div>

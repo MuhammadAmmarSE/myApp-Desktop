@@ -151,9 +151,20 @@ main process (Node)                       screens (Chromium, sandboxed)
   never changes one. A look is one quiet line; changes it proposes come as a card
   (`components/assistant/Proposal.tsx`). Save runs `lib/proposals.ts`: cleaned again against this
   computer's records (core's `cleanChange`), saved through `store/records.ts`, Undo in the toast.
+  A car's cost, a thing and a work payment go through their pages' own helpers (`saveCarLog`,
+  `saveThing`, `saveWorkLog`), so Money has their expense or income as when added by hand (a thing
+  only when bought within a month); deleting one takes its Money entry too; a wish marked got is
+  filed in Money and My things (`gotWish`). Undo puts every record back as it was.
   What you decided goes to `/operator/runs/:id/proposals/:callId` and is kept in the records
   store's `meta` until the server has it, so a card can't be saved twice; then in memory until the
   chat hears back, so the card never goes back to asking in between.
+
+- **Today's heads-up** (`pages/Today.tsx`, `lib/attention.ts`) is core's `attention()`: one ranked
+  list from every part of the app (late to-dos, bills due this week, domains and server bills, car
+  papers, warranties, dates within a week, projects, a timer left running, loans, idle hisaabs,
+  practice, words, notes waiting for the AI, spending pace), the same list the phone's Today and the
+  assistant's briefing read. Six rows, then "Show N more"; practice waits on a busy day; what the
+  nudge card shows isn't listed again.
 
 ## Look and motion
 

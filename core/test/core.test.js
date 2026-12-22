@@ -1420,4 +1420,97 @@ ok("money: categories you use most come first; a note fills in its category", ()
   assert.strictEqual(c.suggestCategory(money, "a gift", "expense", c.EXPENSE_CATEGORIES), null, "a short first word guesses nothing");
   assert.strictEqual(c.suggestCategory(money, "salary", "expense", c.EXPENSE_CATEGORIES), null, "only the same kind");
 });
+
+ok("attention: one ranked list; a late to-do and a bill before a birthday", () => {
+  const today = "2026-12-22";
+  const now = new Date(2026, 11, 22, 14, 0).getTime();
+  const r = (kind, id, data, extra = {}) => ({ id, kind, created_at: 0, updated_at: 0, deleted: false, data, ...extra });
+  const world = {
+    todo: [r("todo", "t1", { title: "Call the bank", due: "2026-12-21", done: false })],
+    money: [
+      r("money", "m1", { type: "expense", amount: 3000, currency: "PKR", category: "Bills", note: "Internet", date: "2026-11-23", account: "cash", recurring: "monthly" }),
+      // last year's copy of the same bill is ignored: the newest entry says when it falls
+      r("money", "m0", { type: "expense", amount: 2800, currency: "PKR", category: "Bills", note: "Internet", date: "2025-12-22", account: "cash", recurring: "monthly" }),
+      // paid this month already: next one is next month
+      r("money", "m2", { type: "expense", amount: 1500, currency: "PKR", category: "Bills", note: "Gas", date: "2026-12-20", account: "cash", recurring: "monthly" }),
+    ],
+    date: [r("date", "d1", { title: "Mother's birthday", kind: "birthday", month: 12, day: 25, year: null, person_id: null, remind: [7, 1, 0] })],
+    domain: [r("domain", "dm1", { name: "example.com", expires_on: "2027-01-10", auto_renew: false }), r("domain", "dm2", { name: "auto.example", expires_on: "2026-12-24", auto_renew: true })],
+    interest: [r("interest", "i1", { name: "Arabic", goal_min: 60 }, { created_at: new Date(2026, 10, 1).getTime() })],
+    practice: [r("practice", "p1", { interest_id: "i1", date: "2026-12-10", minutes: 15 })],
+  };
+  const a = c.attention(world, { today, now, currency: "PKR" });
+  const keys = a.items.map((x) => x.key);
+  assert.deepStrictEqual(keys.map((k) => k.split(":")[0]), ["todo", "bill", "date", "renewal", "practice"]);
+  assert.strictEqual(a.items[0].title, "Call the bank");
+  assert.strictEqual(a.items[0].detail, "1 day late");
+  assert.strictEqual(a.items[0].tone, "danger");
+  assert.strictEqual(a.items[1].title, "Internet bill due tomorrow");
+  assert.ok(!keys.some((k) => k.includes("m2")), "a bill paid this month isn't due");
+  assert.ok(!keys.some((k) => k.includes("dm2")), "a domain that renews by itself isn't listed");
+  assert.strictEqual(a.items[2].title, "Mother's birthday in 3 days");
+  assert.strictEqual(a.items[4].title, "Arabic: no practice for 12 days");
+  assert.strictEqual(a.busy, false);
+  // the same records give the same order
+  assert.deepStrictEqual(c.attention(world, { today, now, currency: "PKR" }).items.map((x) => x.key), keys);
+  // what the nudge card shows isn't said again
+  assert.ok(!c.attention(world, { today, now, currency: "PKR", skip: ["t1"] }).items.some((x) => x.key === "todo:t1"));
+  assert.strictEqual(c.attentionLines(a.items, 1)[0], "- Call the bank (1 day late) [ids t1]");
+});
+
+ok("attention: a busy day keeps practice and words for later; many late to-dos are one line", () => {
+  const today = "2026-12-22";
+  const now = new Date(2026, 11, 22, 13, 0).getTime();
+  const r = (kind, id, data) => ({ id, kind, created_at: 0, updated_at: 0, deleted: false, data });
+  const timed = ["15:00", "16:00", "17:30", "19:00"].map((time, i) => r("event", "e" + i, { title: "Meeting " + i, date: today, time }));
+  const words = Array.from({ length: 6 }, (_, i) => r("word", "w" + i, { term: "kalima" + i, meaning: "word", box: 0, due: "2026-12-01" }));
+  const world = {
+    event: timed,
+    word: words,
+    todo: ["2026-12-19", "2026-12-20", "2026-12-21"].map((due, i) => r("todo", "t" + i, { title: "Late " + i, due, done: false })),
+    project: [r("project", "pr1", { name: "Shop site", status: "active", timer_from: now - 4 * 3600000 })],
+  };
+  const a = c.attention(world, { today, now, currency: "PKR" });
+  assert.strictEqual(a.busy, true);
+  assert.strictEqual(a.held, 1, "the words wait");
+  assert.ok(!a.items.some((x) => x.learning));
+  assert.strictEqual(a.items[0].key, "todo:late");
+  assert.strictEqual(a.items[0].title, "3 to-dos are overdue");
+  assert.deepStrictEqual(a.items[0].ids, ["t0", "t1", "t2"]);
+  const timer = a.items.find((x) => x.area === "timer");
+  assert.strictEqual(timer.title, "Timer running on Shop site");
+  assert.strictEqual(timer.detail, "4 h 0 min");
+  assert.strictEqual(timer.tone, "warn");
+  // a quiet day: the words come back
+  const calm = c.attention({ word: words }, { today, now, currency: "PKR" });
+  assert.strictEqual(calm.busy, false);
+  assert.strictEqual(calm.items[0].title, "6 words to go over");
+});
+
+ok("attention: projects, loans, hisaabs, car papers and offline notes", () => {
+  const today = "2026-12-22";
+  const now = new Date(2026, 11, 22, 12, 0).getTime();
+  const r = (kind, id, data) => ({ id, kind, created_at: 0, updated_at: 0, deleted: false, data });
+  const world = {
+    project: [r("project", "pr1", { name: "Clinic app", status: "active", due: "2026-12-24" }), r("project", "pr2", { name: "Landing page", status: "done", rate: 50000, rate_unit: "fixed", currency: "PKR" })],
+    work_log: [r("work_log", "wl1", { project_id: "pr2", type: "payment", date: "2026-11-01", amount: 20000 })],
+    owed: [r("owed", "o1", { type: "loan", who: "Ali", amount: 20000, date: "2026-11-01", due: "2026-12-15", currency: "PKR", moves: [] })],
+    fund: [r("fund", "f1", { from: "Mother", purpose: "Groceries", amount: 5000, date: "2026-11-20", moves: [] })],
+    car: [r("car", "c1", { name: "Corolla" })],
+    car_log: [r("car_log", "cl1", { car_id: "c1", type: "paper", title: "Insurance", date: "2025-12-20", next_date: "2026-12-20" })],
+    note: [r("note", "n1", { body: "call plumber", tags: ["inbox"] })],
+  };
+  const a = c.attention(world, { today, now, currency: "PKR" });
+  const by = (area) => a.items.filter((x) => x.area === area);
+  assert.strictEqual(by("project")[0].title, "Clinic app is due in 2 days");
+  assert.strictEqual(by("work")[0].title, "Landing page: Rs 30,000 still to be paid");
+  assert.strictEqual(by("loan")[0].title, "Ali hasn't paid back Rs 20,000");
+  assert.strictEqual(by("loan")[0].detail, "7 days late");
+  assert.strictEqual(by("hisaab")[0].title, "Settle Mother's money for groceries");
+  assert.strictEqual(by("car")[0].title, "Insurance expired 2 days ago");
+  assert.strictEqual(by("car")[0].detail, "Corolla");
+  assert.strictEqual(a.items[0].area, "car", "an expired paper comes first");
+  assert.strictEqual(by("inbox").length, 1);
+  assert.strictEqual(c.attention(world, { today, now, currency: "PKR", online: false }).items.filter((x) => x.area === "inbox").length, 0, "offline, the AI can't be reached");
+});
 console.log(`core: ${n} checks passed`);
