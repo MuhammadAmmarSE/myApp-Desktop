@@ -1513,4 +1513,50 @@ ok("attention: projects, loans, hisaabs, car papers and offline notes", () => {
   assert.strictEqual(by("inbox").length, 1);
   assert.strictEqual(c.attention(world, { today, now, currency: "PKR", online: false }).items.filter((x) => x.area === "inbox").length, 0, "offline, the AI can't be reached");
 });
+
+ok("about you: morning nudges move with your day, quiet hours follow it, work hours past midnight", () => {
+  assert.strictEqual(c.dayTime("10:00", "12:00"), "13:00");
+  assert.strictEqual(c.dayTime("09:00", "12:00"), "12:00");
+  assert.strictEqual(c.dayTime("19:30", "12:00"), "19:30", "evening times stay");
+  assert.strictEqual(c.dayTime("10:00", null), "10:00");
+  assert.strictEqual(c.dayTime("10:00", "nonsense"), "10:00");
+  const p = { name: "Sam", reply: "short", languages: "English, Roman Urdu", day_start: "12:00", day_end: "01:00", work_start: "12:00", work_end: "00:00", work_days: "mon-fri" };
+  // quiet hours follow the day, unless this device chose its own
+  assert.deepStrictEqual(c.nudgeSettingsFor(c.DEFAULT_NUDGE_SETTINGS, p).quiet, { from: "01:00", to: "12:00" });
+  assert.deepStrictEqual(c.nudgeSettingsFor({ ...c.DEFAULT_NUDGE_SETTINGS, follow_day: false }, p).quiet, { from: "22:00", to: "08:00" });
+  assert.deepStrictEqual(c.nudgeSettingsFor(c.DEFAULT_NUDGE_SETTINGS, { day_start: "12:00" }).quiet, { from: "22:00", to: "08:00" }, "only with both ends of the day");
+  assert.strictEqual(c.cleanNudgeSettings({}).follow_day, true);
+  assert.strictEqual(c.cleanNudgeSettings({ follow_day: false }).follow_day, false);
+  // noon to midnight, Monday to Friday
+  assert.strictEqual(c.workingAt(p, 1, "13:00"), true);
+  assert.strictEqual(c.workingAt(p, 1, "23:59"), true);
+  assert.strictEqual(c.workingAt(p, 2, "00:30"), false);
+  assert.strictEqual(c.workingAt(p, 6, "13:00"), false, "Saturday");
+  assert.strictEqual(c.workingAt({ work_start: "14:00", work_end: "02:00", work_days: "mon-fri" }, 6, "01:00"), true, "Friday's hours run into Saturday morning");
+  assert.strictEqual(c.workingAt({}, 1, "13:00"), null);
+  assert.strictEqual(c.clockWords("00:00"), "midnight");
+  assert.strictEqual(c.clockWords("12:00"), "noon");
+  assert.strictEqual(c.clockWords("13:30"), "1:30 pm");
+  assert.strictEqual(c.profileSummary(p), "Short answers · day noon – 1 am · works noon – midnight, Monday to Friday");
+  const lines = c.profileLines(p);
+  assert.strictEqual(lines[0], "- Call them Sam.");
+  assert.ok(lines.some((l) => l.includes("short answers")));
+  assert.ok(lines.some((l) => l.includes("starts about noon, ends about 1 am")));
+  assert.deepStrictEqual(c.profileLines(null), []);
+  // the one profile among the records
+  const recs = [{ id: "x1", kind: "profile", data: { name: "Old" } }, { id: c.PROFILE_ID, kind: "profile", data: { name: "Sam" } }, { id: "t1", kind: "todo", data: {} }];
+  assert.strictEqual(c.profileOf(recs).name, "Sam");
+  assert.strictEqual(c.profileOf([recs[2]]), null);
+  // a day that starts at noon gets its "morning" nudges after noon
+  const now = new Date(2026, 11, 22, 8, 0).getTime();
+  const world = { records: [{ id: "t9", kind: "todo", deleted: false, data: { title: "Call the bank", due: "2026-12-21", done: false } }], nudges: [], currency: "PKR", dayStart: "12:00" };
+  const late = c.nudgeCandidates(world, now).find((x) => x.rule === "todo-overdue");
+  assert.strictEqual(late.due_at, c.toEpoch("2026-12-22", "13:00"));
+  assert.strictEqual(c.nudgeCandidates({ ...world, dayStart: undefined }, now).find((x) => x.rule === "todo-overdue").due_at, c.toEpoch("2026-12-22", "10:00"));
+  // the assistant can propose it
+  const ch = c.cleanChange({ op: "update", kind: "profile", id: c.PROFILE_ID, set: { reply: "short", work_start: "12:00", work_days: "mon-fri" } }, { today: "2026-12-22", get: (id) => (id === c.PROFILE_ID ? { kind: "profile", data: { name: "Sam" } } : null) });
+  assert.ok(!ch.error, ch.error);
+  assert.deepStrictEqual(ch.change.set, { reply: "short", work_start: "12:00", work_days: "mon-fri" });
+  assert.strictEqual(c.describeRecord("profile", p).detail, "Short answers · day noon – 1 am · works noon – midnight, Monday to Friday");
+});
 console.log(`core: ${n} checks passed`);

@@ -268,6 +268,16 @@ export const FEATURES: Feature[] = [
     desktop: ["/assistant", "/assistant/:id"],
   },
   {
+    id: "about",
+    name: "About you",
+    status: "built",
+    what: "What the app and the assistant should know about you: what to call you, a line about what you do, your city, the languages you use, how long you like answers, when your day starts and ends, and your working hours. The assistant reads it in every conversation; morning nudges move to when your day starts, and quiet hours can follow your day.",
+    where: "Phone: Settings → About you. Computer: Settings → About you.",
+    how: ["Fill in what you like; nothing is required.", "Or tell the assistant (\"call me Sam\", \"I work from noon to midnight\") and save the change it proposes.", "Quiet hours follow your day unless you pick other hours in Settings → Assistant → Nudges."],
+    kinds: ["profile"],
+    phone: ["/about"],
+  },
+  {
     id: "memory",
     name: "What the assistant remembers",
     status: "built",

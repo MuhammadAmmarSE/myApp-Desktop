@@ -18,6 +18,7 @@ import { fundSummary } from "./funds";
 import { NUDGE_CATEGORIES, type Kind, type NudgeCategory, type NudgeData, type NudgeKind } from "./kinds";
 import { owedSummary } from "./owed";
 import { moneyPace } from "./today";
+import { dayTime } from "./profile";
 
 type AnyRec = { id: string; kind: Kind | string; data: any; deleted?: 0 | 1 | number; created_at?: number; updated_at?: number };
 type NRec = { id: string; data: NudgeData; deleted?: 0 | 1 | number; created_at?: number; updated_at?: number };
@@ -31,6 +32,7 @@ export interface NudgeSettings {
   cap: number; // nudges a day, 1..4
   notify: boolean; // ring when one is due
   self: boolean; // the assistant's own reminders are saved without asking
+  follow_day?: boolean; // quiet hours follow your day (About you), when it's set; on unless switched off
 }
 
 export const NUDGE_CATEGORY_WORD: Record<NudgeCategory, { name: string; hint: string }> = {
@@ -50,6 +52,7 @@ export const DEFAULT_NUDGE_SETTINGS: NudgeSettings = {
   cap: NUDGE_CAP_MAX,
   notify: true,
   self: false,
+  follow_day: true,
 };
 
 // settings from storage (or anywhere), made sense of
@@ -68,6 +71,7 @@ export function cleanNudgeSettings(raw: any): NudgeSettings {
     cap: cap >= 1 && cap <= NUDGE_CAP_MAX ? cap : DEFAULT_NUDGE_SETTINGS.cap,
     notify: typeof r.notify === "boolean" ? r.notify : DEFAULT_NUDGE_SETTINGS.notify,
     self: typeof r.self === "boolean" ? r.self : DEFAULT_NUDGE_SETTINGS.self,
+    follow_day: typeof r.follow_day === "boolean" ? r.follow_day : true,
   };
 }
 
@@ -216,6 +220,7 @@ export interface NudgeWorld {
   nudges: NRec[]; // every nudge record, deleted ones too (so a cleared one isn't made again)
   get?: (id: string) => AnyRec | undefined; // any record by id, deleted ones too
   currency: string;
+  dayStart?: string | null; // HH:mm from About you: the rules' morning times move with it
   candidates?: NudgeCandidate[]; // worked out already (nudgeCandidates)
 }
 
@@ -252,6 +257,8 @@ export function nudgeCandidates(world: NudgeWorld, now: number): NudgeCandidate[
   const of = (k: string) => world.records.filter((r) => r.kind === k && !r.deleted);
   const out: NudgeCandidate[] = [];
   const people = new Map(of("person").map((p) => [p.id, p.data.name as string]));
+  // the rules are written for a day starting at 9: their morning times move with yours
+  const at = (hhmm: string) => dayTime(hhmm, world.dayStart);
 
   // to-dos: what's on for today, in the morning; each one past its day, once for that day
   const open = of("todo").filter((t) => !t.data.done);
@@ -267,7 +274,7 @@ export function nudgeCandidates(world: NudgeWorld, now: number): NudgeCandidate[
       reason: "What's on your list for today",
       priority: "low",
       related_ids: forToday.map((t) => t.id),
-      due_at: todayAt(today, "09:00", now),
+      due_at: todayAt(today, at("09:00"), now),
       since: today,
       group: true,
     });
@@ -283,7 +290,7 @@ export function nudgeCandidates(world: NudgeWorld, now: number): NudgeCandidate[
       reason: "A to-do past its day",
       priority: t.data.priority === "high" ? "high" : "normal",
       related_ids: [t.id],
-      due_at: todayAt(today, "10:00", now),
+      due_at: todayAt(today, at("10:00"), now),
       since: addDays(t.data.due, 1),
     });
   }
@@ -304,7 +311,7 @@ export function nudgeCandidates(world: NudgeWorld, now: number): NudgeCandidate[
       reason: "Something you've planned",
       priority: "normal",
       related_ids: [e.id],
-      due_at: todayAt(today, "19:30", now),
+      due_at: todayAt(today, at("19:30"), now),
       since: addDays(d, -1),
     });
   }
@@ -330,7 +337,7 @@ export function nudgeCandidates(world: NudgeWorld, now: number): NudgeCandidate[
       reason: "A date coming up",
       priority: days <= 1 ? "normal" : "low",
       related_ids: [r.id],
-      due_at: todayAt(today, "11:00", now),
+      due_at: todayAt(today, at("11:00"), now),
       since: addDays(next, -3),
     });
   }
@@ -360,7 +367,7 @@ export function nudgeCandidates(world: NudgeWorld, now: number): NudgeCandidate[
       reason: "A hisaab open for a while",
       priority: "normal",
       related_ids: [f.id],
-      due_at: todayAt(today, "11:30", now),
+      due_at: todayAt(today, at("11:30"), now),
       since: addDays(last, 10),
     });
   }
@@ -380,7 +387,7 @@ export function nudgeCandidates(world: NudgeWorld, now: number): NudgeCandidate[
       reason: "Money you lent, past its day",
       priority: daysBetween(o.data.due, today) > 7 ? "high" : "normal",
       related_ids: [o.id],
-      due_at: todayAt(today, "10:30", now),
+      due_at: todayAt(today, at("10:30"), now),
       since: addDays(o.data.due, 1),
     });
   }
@@ -399,7 +406,7 @@ export function nudgeCandidates(world: NudgeWorld, now: number): NudgeCandidate[
         reason: "How this month's money is going",
         priority: "low",
         related_ids: [],
-        due_at: todayAt(today, "18:00", now),
+        due_at: todayAt(today, at("18:00"), now),
         since: `${today.slice(0, 7)}-08`,
       });
     }

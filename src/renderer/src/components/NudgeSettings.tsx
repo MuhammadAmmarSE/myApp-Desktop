@@ -2,11 +2,12 @@
 // at most), whether they ring, and whether the assistant's own reminders are saved without asking.
 // Per computer, like the rest of the settings.
 import { AnimatePresence, motion } from "motion/react";
-import { BellRing, Bot, Gauge, ListFilter, Moon, Volume2, type LucideIcon } from "lucide-react";
-import { NUDGE_CAP_MAX, NUDGE_CATEGORIES, NUDGE_CATEGORY_WORD, type NudgeSettings as Settings } from "@myapp/core";
+import { BellRing, Bot, Gauge, ListFilter, Moon, Sun, Volume2, type LucideIcon } from "lucide-react";
+import { clockWords, dayQuiet, NUDGE_CAP_MAX, NUDGE_CATEGORIES, NUDGE_CATEGORY_WORD, type NudgeSettings as Settings } from "@myapp/core";
 import { Button, Card, Chip, Field, Segmented, Switch, TimeField } from "@/components/ui";
 import { useNudges } from "@/lib/nudges";
-import { navigate } from "@/lib/router";
+import { navigate, setQuery } from "@/lib/router";
+import { useProfile } from "@/lib/profile";
 import { useSettings } from "@/store/settings";
 import { opens } from "@/theme/motion";
 
@@ -33,6 +34,9 @@ export function NudgeSettings() {
   const { due, later, past } = useNudges();
   const set = (patch: Partial<Settings>) => setAll({ nudges: { ...n, ...patch } });
   const waiting = due.length + later.length;
+  // quiet hours from your day (About you), unless you switched that off here
+  const dq = dayQuiet(useProfile());
+  const following = !!dq && n.follow_day !== false;
   return (
     <div data-testid="nudge-settings">
       <div className="mb-5">
@@ -54,20 +58,39 @@ export function NudgeSettings() {
         <Row title="At most a day" sub={n.cap === 1 ? "1 nudge" : `${n.cap} nudges`} icon={ListFilter}>
           <Segmented size="sm" value={String(n.cap)} onChange={(v) => set({ cap: Number(v) })} options={CAPS.map((c) => ({ value: c, label: c }))} />
         </Row>
-        <Row title="Quiet hours" sub={n.quiet ? `Nothing comes up or rings from ${n.quiet.from} to ${n.quiet.to}; it waits till then` : "They come up whenever they're due"} icon={Moon}>
-          <Switch checked={!!n.quiet} onChange={(v) => set({ quiet: v ? { from: "22:00", to: "08:00" } : null })} label="Quiet hours" />
+        <Row
+          title="Quiet hours follow your day"
+          sub={dq ? (following ? `Quiet from ${clockWords(dq.from)} to ${clockWords(dq.to)}, from About you; morning nudges wait for your day to start` : "Off: the quiet hours below") : "Set when your day starts and ends in About you"}
+          icon={Sun}
+        >
+          {dq ? (
+            <Switch checked={following} onChange={(v) => set({ follow_day: v })} label="Quiet hours follow your day" />
+          ) : (
+            <Button size="sm" onClick={() => setQuery({ section: "you" })}>
+              Set my day
+            </Button>
+          )}
         </Row>
         <AnimatePresence initial={false}>
-          {n.quiet && (
-            <motion.div {...opens} className="overflow-hidden">
-              <div className="grid grid-cols-2 gap-3 py-3">
-                <Field label="From">
-                  <TimeField value={n.quiet.from} onChange={(t) => t && n.quiet && t !== n.quiet.to && set({ quiet: { ...n.quiet, from: t } })} />
-                </Field>
-                <Field label="Until">
-                  <TimeField value={n.quiet.to} onChange={(t) => t && n.quiet && t !== n.quiet.from && set({ quiet: { ...n.quiet, to: t } })} />
-                </Field>
-              </div>
+          {!following && (
+            <motion.div {...opens} className="overflow-hidden border-b border-line">
+              <Row title="Quiet hours" sub={n.quiet ? `Nothing comes up or rings from ${n.quiet.from} to ${n.quiet.to}; it waits till then` : "They come up whenever they're due"} icon={Moon}>
+                <Switch checked={!!n.quiet} onChange={(v) => set({ quiet: v ? { from: "22:00", to: "08:00" } : null })} label="Quiet hours" />
+              </Row>
+              <AnimatePresence initial={false}>
+                {n.quiet && (
+                  <motion.div {...opens} className="overflow-hidden">
+                    <div className="grid grid-cols-2 gap-3 py-3">
+                      <Field label="From">
+                        <TimeField value={n.quiet.from} onChange={(t) => t && n.quiet && t !== n.quiet.to && set({ quiet: { ...n.quiet, from: t } })} />
+                      </Field>
+                      <Field label="Until">
+                        <TimeField value={n.quiet.to} onChange={(t) => t && n.quiet && t !== n.quiet.from && set({ quiet: { ...n.quiet, to: t } })} />
+                      </Field>
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
             </motion.div>
           )}
         </AnimatePresence>

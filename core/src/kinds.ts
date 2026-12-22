@@ -31,6 +31,7 @@ export const KINDS = [
   "pot",
   "owed",
   "nudge",
+  "profile",
 ] as const;
 export type Kind = (typeof KINDS)[number];
 export const isKind = (k: unknown): k is Kind => typeof k === "string" && (KINDS as readonly string[]).includes(k);
@@ -442,6 +443,25 @@ export type NudgeStatus = (typeof NUDGE_STATUSES)[number];
 // what a nudge is about, for the per-category switches
 export const NUDGE_CATEGORIES = ["todos", "events", "dates", "money", "hisaab", "loans", "assistant"] as const;
 export type NudgeCategory = (typeof NUDGE_CATEGORIES)[number];
+// About you: one record for the whole account (id "profile_me"), so the assistant and every device know
+// what to call you, how you like answers and what your day looks like. Nothing in it is required.
+export const PROFILE_ID = "profile_me"; // ids are 8 to 64 characters (the server checks)
+export const WORK_DAYS = ["mon-fri", "mon-sat", "sun-thu", "all"] as const;
+export type WorkDays = (typeof WORK_DAYS)[number];
+export interface ProfileData {
+  name?: string; // what to call you
+  about?: string; // a line or two: what you do, what matters
+  city?: string;
+  languages?: string; // "English, Urdu, Roman Urdu"
+  reply?: "short" | "normal" | "detailed"; // how long answers should be
+  day_start?: string | null; // HH:mm: when your day starts (the morning nudges move with it)
+  day_end?: string | null; // HH:mm: when it ends (quiet hours can follow: from here to day_start)
+  work_start?: string | null; // HH:mm
+  work_end?: string | null; // HH:mm (may be after midnight: 00:00)
+  work_days?: WorkDays | null;
+  [k: string]: unknown;
+}
+
 export interface NudgeData {
   text: string;
   kind: NudgeKind;
@@ -486,6 +506,7 @@ export interface KindData {
   pot: PotData;
   owed: OwedData;
   nudge: NudgeData;
+  profile: ProfileData;
 }
 
 export interface Rec<K extends Kind = Kind> {

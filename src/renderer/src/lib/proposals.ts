@@ -4,7 +4,7 @@
 // hears about it. What you decided is kept here until the server has it, so a change can't be
 // saved twice, even after a restart or while offline. (The phone's lib/proposals.ts does the same.)
 import { create } from "zustand";
-import { cleanChange, daysBetween, isoDate, newRecordData, nextPotColor, updatedRecordData, type Change, type Kind, type ProposalItem, type Rec } from "@myapp/core";
+import { cleanChange, daysBetween, isoDate, newRecordData, nextPotColor, updatedRecordData, type Change, type Kind, PROFILE_ID, type ProfileData, type ProposalItem, type Rec } from "@myapp/core";
 import { movePot } from "@/lib/pots";
 import { buyTogether } from "@/lib/purchase";
 import { owedStep } from "@/lib/owed";
@@ -12,6 +12,7 @@ import { saveCarLog } from "@/lib/car";
 import { saveThing } from "@/lib/things";
 import { saveWorkLog } from "@/lib/work";
 import { gotWish } from "@/lib/interests";
+import { saveProfile } from "@/lib/profile";
 import { api } from "@/lib/api";
 import { onSessionReset, useRecords } from "@/store/records";
 import { useSettings } from "@/store/settings";
@@ -143,6 +144,13 @@ export function applyChange(change: Change): { ok: true; id: string; undo: () =>
       const id = saveLinked(ch.kind, null, data);
       const undo = undoTo([])([id, moneyOf(id)]);
       return { ok: true, id, undo };
+    }
+    // About you is one record for the account: a second one adds to the first
+    if (ch.kind === "profile") {
+      const cur = s.byId[PROFILE_ID];
+      const before = cur && !cur.deleted ? { ...cur } : null;
+      saveProfile(data as ProfileData);
+      return { ok: true, id: PROFILE_ID, undo: before ? () => useRecords.getState().restore(before) : () => useRecords.getState().remove(PROFILE_ID) };
     }
     const rec = s.create(ch.kind, data);
     return { ok: true, id: rec.id, undo: () => useRecords.getState().remove(rec.id) };

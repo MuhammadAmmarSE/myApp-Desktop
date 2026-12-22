@@ -1729,6 +1729,48 @@ async function scenario(name, fn, always = false) {
     }
   });
 
+  await scenario("about you: name, short answers, a day from noon to 1 am and work hours, saved once on the server; Today greets by the name and quiet hours follow the day", async () => {
+    await go("/settings?section=you");
+    const name = win.getByLabel("What to call you");
+    await name.waitFor();
+    await name.fill("Sam");
+    await name.press("Tab");
+    await win.getByRole("tab", { name: "Short" }).click();
+    for (const [label, t] of [["It starts about", "12pm"], ["It ends about", "1am"], ["Work starts", "12pm"], ["Work ends", "12am"]]) {
+      const f = win.getByLabel(label, { exact: true });
+      await f.fill(t);
+      await f.press("Enter");
+    }
+    await win.getByRole("button", { name: "Work days" }).click();
+    await win.getByRole("option", { name: "Monday to Friday" }).click();
+    await win.locator("[data-day-quiet]").getByText("Quiet from 1 am to noon").waitFor();
+    await win.screenshot({ path: path.join(OUT, "about-you.png") }).catch(() => {});
+    // one record on the server, with every field
+    await until("About you on the server", async () => {
+      const list = await live("profile");
+      const p = list[0];
+      return list.length === 1 && p.id === "profile_me" && p.data.name === "Sam" && p.data.reply === "short" && p.data.day_start === "12:00" && p.data.day_end === "01:00" && p.data.work_start === "12:00" && p.data.work_end === "00:00" && p.data.work_days === "mon-fri";
+    });
+    // Today greets by it
+    await go("/");
+    await win.getByTestId("greeting").getByText(/Sam/).waitFor();
+    // quiet hours follow the day; switched off, the computer's own come back
+    await go("/settings?section=nudges");
+    const box = win.getByTestId("nudge-settings");
+    await box.getByText("Quiet from 1 am to noon, from About you").waitFor();
+    const follow = box.getByRole("switch", { name: "Quiet hours follow your day" });
+    if ((await follow.getAttribute("aria-checked")) !== "true") throw new Error("quiet hours aren't following the day");
+    if (await box.getByRole("switch", { name: "Quiet hours", exact: true }).isVisible()) throw new Error("the computer's own quiet hours show while following the day");
+    await win.screenshot({ path: path.join(OUT, "quiet-follows-day.png") }).catch(() => {});
+    await follow.click();
+    await box.getByRole("switch", { name: "Quiet hours", exact: true }).waitFor();
+    // search finds it
+    await win.keyboard.press("Control+k");
+    await win.getByLabel("Search", { exact: true }).fill("about you");
+    await win.locator('[role="option"]').filter({ hasText: "About you: Sam" }).first().waitFor();
+    await win.keyboard.press("Escape");
+  });
+
   await scenario("offline: changes made with no server are kept and sent when it comes back", async () => {
     await stopServer();
     await go("/todos?view=anytime");

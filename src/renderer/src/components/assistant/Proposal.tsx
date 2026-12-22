@@ -39,6 +39,7 @@ import {
   Target,
   Timer,
   User,
+  UserRound,
   Wallet,
   X,
   Banknote,
@@ -81,6 +82,7 @@ const KIND_ICON: Record<Kind, LucideIcon> = {
   pot: PiggyBank,
   owed: Banknote,
   nudge: BellRing,
+  profile: UserRound,
 };
 const READ_ICON: Record<string, LucideIcon> = { find_records: Search, get_records: Search, money_totals: Calculator, my_overview: LayoutList, app_guide: BookOpen };
 

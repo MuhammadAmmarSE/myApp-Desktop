@@ -129,4 +129,26 @@ describe("cards keep Money in step", () => {
     expect((useRecords.getState().byId[wish.id] as any).data.got).toBeFalsy();
     expect(live("thing")).toHaveLength(0);
   });
+
+  it("About you from a card is the one profile record: a second card adds to it, and Undo puts it back", async () => {
+    const { nudgeSettingsNow } = await import("@/lib/profile");
+    const { useSettings } = await import("@/store/settings");
+    const { PROFILE_ID } = await import("@myapp/core");
+    const first = applyChange({ op: "create", kind: "profile", data: { name: "Sam", day_start: "12:00", day_end: "01:00" } } as any);
+    expect(first).toMatchObject({ ok: true, id: PROFILE_ID });
+    expect(live("profile")).toHaveLength(1);
+    // quiet hours follow the day: from its end to its start
+    expect(nudgeSettingsNow().quiet).toEqual({ from: "01:00", to: "12:00" });
+    // the assistant offered it again (it didn't see the first): it fills in the same record
+    const second = applyChange({ op: "create", kind: "profile", data: { reply: "short", work_days: "mon-fri" } } as any);
+    expect(second.ok).toBe(true);
+    expect(live("profile")).toHaveLength(1);
+    expect((useRecords.getState().byId[PROFILE_ID] as any).data).toMatchObject({ name: "Sam", reply: "short", work_days: "mon-fri", day_start: "12:00" });
+    (second as any).undo();
+    expect((useRecords.getState().byId[PROFILE_ID] as any).data.reply).toBeUndefined();
+    (first as any).undo();
+    expect(live("profile")).toHaveLength(0);
+    // with no day, this computer's own quiet hours stand
+    expect(nudgeSettingsNow().quiet).toEqual(useSettings.getState().nudges.quiet);
+  });
 });

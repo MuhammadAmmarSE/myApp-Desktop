@@ -5,6 +5,7 @@ import { addDays, currentPapers, groupNumber, isoDate, nextOccurrence, nudgeAler
 import type { Alert } from "@shared/ipc";
 import { useRecords } from "@/store/records";
 import { useSettings } from "@/store/settings";
+import { nudgeSettingsNow } from "./profile";
 import { openTarget } from "@/lib/nudges";
 import { bridge } from "@/lib/bridge";
 
@@ -116,7 +117,7 @@ export function nudgeAlertList(now = Date.now()): Alert[] {
   // handed over but not rung yet: worked out again now (it may be done, snoozed or dismissed)
   for (const k of Object.keys(sent)) if (sent[k] > now) delete sent[k];
   const out: Alert[] = [];
-  for (const a of nudgeAlerts(st.lists.nudge, now, useSettings.getState().nudges, sent)) {
+  for (const a of nudgeAlerts(st.lists.nudge, now, nudgeSettingsNow(), sent)) {
     const rec = st.lists.nudge.find((n) => n.id === a.id);
     out.push({ at: Math.max(a.at, now), title: a.title, body: a.body, url: (rec && openTarget(rec)) || "/nudges", key: `nudge:${a.key}` });
     sent[a.key] = Math.max(a.at, now);
@@ -128,7 +129,8 @@ export function nudgeAlertList(now = Date.now()): Alert[] {
 
 // the kinds what rings is made from (above, and what a nudge opens: it may be about anything, but
 // only whether that record is still there changes its link, which a change to it re-checks)
-export const ALERT_KINDS = ["reminder", "event", "todo", "date", "person", "car", "car_log", "thing", "domain", "server", "nudge"] as const;
+// (the profile too: nudges keep to quiet hours that can follow your day)
+export const ALERT_KINDS = ["reminder", "event", "todo", "date", "person", "car", "car_log", "thing", "domain", "server", "nudge", "profile"] as const;
 const watched = () => {
   const lists = useRecords.getState().lists;
   return ALERT_KINDS.map((k) => lists[k] as unknown[]);

@@ -6,11 +6,12 @@
 import { cleanRule, cleanTags } from "./actions";
 import { isoDate, isoTime, isValidDate, isValidTime, toEpoch } from "./dates";
 import { dayWord, money, monthDay, time12 } from "./format";
-import { CAR_PAPERS, EXPENSE_CATEGORIES, INCOME_CATEGORIES, isKind, Kind, MAX_RECORD_BYTES, MEDIA_STATUSES, MEDIA_TYPES, NUDGE_KINDS, PROJECT_STATUSES, RELATIONS, THING_CATEGORIES, type ItemData, type MoneyData, type OwedData } from "./kinds";
+import { CAR_PAPERS, EXPENSE_CATEGORIES, INCOME_CATEGORIES, isKind, Kind, MAX_RECORD_BYTES, MEDIA_STATUSES, MEDIA_TYPES, NUDGE_KINDS, PROJECT_STATUSES, RELATIONS, THING_CATEGORIES, WORK_DAYS, type ItemData, type MoneyData, type OwedData } from "./kinds";
 import { owedSummary } from "./owed";
 import { POT_TYPE_META, POT_TYPES, cleanSplit, potMoveFor, ruleWords, splitTotal } from "./pots";
 import { itemsNote, qtyLabel, sharedFund } from "./purchase";
 import { hideSecrets } from "./nudges";
+import { profileSummary } from "./profile";
 import type { SearchDoc } from "./search";
 import { minutesInWords } from "./work";
 
@@ -207,6 +208,11 @@ export const KIND_SPECS: Record<Kind, KindSpec> = {
     label: "Nudge",
     fields: { text: "text", kind: one(NUDGE_KINDS), date: "date", time: "time", priority: one(["high", "normal", "low"]), reason: "text", related_ids: "refs", status: one(["pending", "done", "dismissed"]) },
     required: ["text"],
+  },
+  profile: {
+    label: "About you",
+    fields: { name: "text", about: "long", city: "text", languages: "text", reply: one(["short", "normal", "detailed"]), day_start: "time", day_end: "time", work_start: "time", work_end: "time", work_days: one(WORK_DAYS) },
+    required: [],
   },
 };
 
@@ -712,6 +718,8 @@ export function describeRecord(kind: Kind, d: any, opts: { currency?: string; to
       return { title: d.name || "Wish", detail: join([d.price ? money(d.price, cur) : "", d.got ? "Got it" : d.priority === "high" ? "High priority" : ""]) };
     case "memory":
       return { title: d.text || "Memory", detail: join([d.topic ? `About ${d.topic}` : "Remembered", d.date ? `from ${day(d.date)}` : ""]) };
+    case "profile":
+      return { title: d.name ? `About you: ${d.name}` : "About you", detail: profileSummary(d) };
     case "nudge": {
       const at = typeof d.due_at === "number" ? new Date(d.status === "snoozed" && d.snooze_until ? d.snooze_until : d.due_at) : null;
       const when = at ? `${dayWord(isoDate(at), today)} at ${time12(isoTime(at))}` : "";

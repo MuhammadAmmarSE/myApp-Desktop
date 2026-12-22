@@ -14,6 +14,7 @@ import { dueNudges, isoDate, laterNudges, nudgeAfter, nudgeDuplicate, pastNudges
 import { useRecords } from "@/store/records";
 import { onSyncDone, storeSettled } from "@/store/sync";
 import { useSettings } from "@/store/settings";
+import { currentProfile, nudgeSettingsNow, useNudgeSettings } from "./profile";
 import { useNow } from "@/lib/clock";
 import { navigate } from "@/lib/router";
 
@@ -40,9 +41,10 @@ export function runNudgeCheck(now = Date.now()): number {
       nudges: all.filter((r) => r.kind === "nudge") as unknown as Nudge[],
       get: (id) => st.byId[id] as unknown as Rec | undefined,
       currency: s.currency,
+      dayStart: currentProfile()?.day_start,
     },
     now,
-    s.nudges,
+    nudgeSettingsNow(),
   );
   for (const r of plan.resolve) useRecords.getState().update<"nudge">(r.id, () => r.data);
   let made = 0;
@@ -117,7 +119,7 @@ const put = (rec: Nudge, data: NudgeData) => {
 export const nudgeDone = (rec: Nudge) => put(rec, nudgeAfter(rec.data, "done", Date.now()));
 export const nudgeDismiss = (rec: Nudge) => put(rec, nudgeAfter(rec.data, "dismiss", Date.now()));
 export function nudgeSnooze(rec: Nudge, until: "hour" | "tomorrow") {
-  const t = snoozeTimes(Date.now(), useSettings.getState().nudges);
+  const t = snoozeTimes(Date.now(), nudgeSettingsNow());
   return put(rec, nudgeAfter(rec.data, { snooze: until === "hour" ? t.hour : t.tomorrow }, Date.now()));
 }
 // shown on screen: it has been seen (once)
@@ -186,7 +188,7 @@ export function openNudge(rec: Nudge) {
 
 export function useNudges() {
   const all = useRecords((s) => s.lists.nudge);
-  const settings = useSettings((s) => s.nudges);
+  const settings = useNudgeSettings();
   const now = useNow(60000);
   return useMemo(() => ({ due: dueNudges(all, now, settings), later: laterNudges(all, now, settings), past: pastNudges(all), today: isoDate(new Date(now)), now, settings }), [all, now, settings]);
 }

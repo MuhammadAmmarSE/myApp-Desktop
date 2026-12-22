@@ -93,6 +93,16 @@ main process (Node)                       screens (Chromium, sandboxed)
   reminders save themselves from an `auto` card when that setting is on (`Proposal.tsx`, checked
   again here, a repeat skipped). Unit-tested in `test/unit/nudges.test.ts`, end to end in the
   "nudges" scenario.
+- **About you** (`lib/profile.ts`, Settings → About you, core's `profile.ts`): one `profile` record
+  for the account (id `profile_me`): what to call you, a little about you, city, languages, how
+  long you like answers, when your day starts and ends, working hours and days. Saved with
+  `createOnce`, then changed in place; a card from the assistant that makes one adds to the one
+  there is (`applyChange`). Today greets by its name (`useDisplayName`); the nudge check moves its
+  morning times with your day (`dayStart`) and, unless "Quiet hours follow your day" is off in
+  Settings → Nudges, keeps quiet from the end of your day to its start (`nudgeSettingsNow`, used by
+  the check, the Today card, snoozing and ringing; alerts are scheduled again when it changes).
+  The currency stays on this computer. Unit-tested in `test/unit/proposals.test.ts`, end to end in
+  the "about you" scenario.
 - **The small orb** (`components/orb/Orb.tsx`): drawn beside "Working on it" at about 30 px, its
   ring, streak and moons keep a width you can see (at least a pixel or so on screen), and the
   streak is the planet's colour with a light core, so it shows on a light page too. After a save

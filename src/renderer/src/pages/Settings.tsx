@@ -48,9 +48,10 @@ import { hush, loadVoices, loadVoiceStatus, speak, useSpeaking, useVoiceServer, 
 import { useListen } from "@/lib/listen";
 import { MicButton, MicLevel } from "@/components/assistant/Voice";
 import { ClaudeSessions } from "@/components/assistant/ClaudeSessions";
-import { CURRENCIES, describeRecord, memoryDateWord, THEMES, type Rec, type Theme } from "@myapp/core";
+import { clockWords, CURRENCIES, dayQuiet, describeRecord, memoryDateWord, THEMES, WORK_DAYS, WORK_DAYS_WORD, type ProfileData, type Rec, type Theme, type WorkDays } from "@myapp/core";
+import { saveProfile, useProfile } from "@/lib/profile";
 import type { AppInfo, Prefs, ShortcutKey } from "@shared/ipc";
-import { Button, Card, confirmDialog, DatePicker, Field, Input, Kbd, Segmented, Select, Switch, Tag, TimeField, toast } from "@/components/ui";
+import { Button, Card, confirmDialog, DatePicker, Field, Input, Kbd, Segmented, Select, Switch, Tag, Textarea, TimeField, toast } from "@/components/ui";
 import { BrandMark } from "@/components/shell/BrandMark";
 import { WALLPAPERS, wallpaperUrl } from "@/components/shell/Background";
 import { useSettings, type Background } from "@/store/settings";
@@ -71,7 +72,7 @@ import { rise, opens } from "@/theme/motion";
 type SectionId = "appearance" | "you" | "reminders" | "startup" | "assistant" | "nudges" | "memory" | "account" | "data" | "about";
 const SECTIONS: { id: SectionId; label: string; icon: LucideIcon }[] = [
   { id: "appearance", label: "Appearance", icon: Palette },
-  { id: "you", label: "You", icon: UserIcon },
+  { id: "you", label: "About you", icon: UserIcon },
   { id: "reminders", label: "Reminders", icon: Bell },
   { id: "startup", label: "Startup & shortcut", icon: Power },
   { id: "assistant", label: "Assistant", icon: Bot },
@@ -270,20 +271,92 @@ function Appearance() {
 // ---------------- you ----------------
 function You() {
   const s = useSettings();
-  const user = useAuth((x) => x.user);
-  const [name, setName] = useState(s.name || user?.name || "");
+  const profile = useProfile();
+  const p = profile || {};
+  // text is kept as typed and saved when you leave the field
+  const [draft, setDraft] = useState(() => ({ name: p.name || s.name || "", about: p.about || "", city: p.city || "", languages: p.languages || "" }));
+  type TextKey = keyof typeof draft;
+  const edit = (key: TextKey) => (v: string) => setDraft((d) => ({ ...d, [key]: v }));
+  const saveText = (key: TextKey) => () => {
+    const v = draft[key].trim();
+    if (v === (p[key] || "")) return;
+    saveProfile({ [key]: v || null });
+    // this computer's own name setting follows, so nothing older wins over it
+    if (key === "name") s.set({ name: v });
+    toast.success("Saved");
+  };
+  const quiet = dayQuiet(p);
   return (
     <>
-      <Title title="You" sub="How Redline greets you, and the money it adds up." />
-      <Card>
-        <Field label="What to call you" hint="On Today's greeting">
-          <Input value={name} onChange={setName} onBlur={() => s.set({ name: name.trim() })} placeholder={user?.name || "Your name"} />
+      <Title title="About you" sub="The assistant reads this in every conversation, and your nudges follow your day. Everything is optional, and it's the same on all your devices." />
+      <Card className="mb-5">
+        <Field label="What to call you" hint="On Today's greeting, and how the assistant talks to you">
+          <Input value={draft.name} onChange={edit("name")} onBlur={saveText("name")} placeholder="Your name" />
         </Field>
         <div className="mt-4">
-          <Field label="Your currency" hint="Money is added up in it; entries in other currencies are listed but not mixed in">
-            <Select<string> value={s.currency} onChange={(v) => s.set({ currency: v })} options={CURRENCIES.map((c) => ({ value: c, label: c }))} />
+          <Field label="A little about you" hint="Your work, your family, what matters to you. The assistant keeps it in mind.">
+            <Textarea value={draft.about} onChange={edit("about")} onBlur={saveText("about")} placeholder="For example: I build software and run a small team" minRows={2} />
           </Field>
         </div>
+        <div className="mt-4 grid grid-cols-2 gap-3">
+          <Field label="City">
+            <Input value={draft.city} onChange={edit("city")} onBlur={saveText("city")} placeholder="Where you live" />
+          </Field>
+          <Field label="Languages" hint="It answers in the one you write in">
+            <Input value={draft.languages} onChange={edit("languages")} onBlur={saveText("languages")} placeholder="For example: English, Urdu, Roman Urdu" />
+          </Field>
+        </div>
+        <div className="mt-4">
+          <Field label="Answers">
+            <div className="flex">
+              <Segmented<NonNullable<ProfileData["reply"]>>
+                value={p.reply || "normal"}
+                onChange={(v) => saveProfile({ reply: v })}
+                options={[
+                  { value: "short", label: "Short" },
+                  { value: "normal", label: "Normal" },
+                  { value: "detailed", label: "Detailed" },
+                ]}
+              />
+            </div>
+          </Field>
+        </div>
+      </Card>
+      <h3 className="mb-2 text-[13px] font-semibold text-text2">Your day</h3>
+      <Card className="mb-5">
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="It starts about" hint="Morning nudges wait for it">
+            <TimeField value={p.day_start} onChange={(t) => saveProfile({ day_start: t })} placeholder="Not set" />
+          </Field>
+          <Field label="It ends about">
+            <TimeField value={p.day_end} onChange={(t) => saveProfile({ day_end: t })} placeholder="Not set" />
+          </Field>
+        </div>
+        {quiet && (
+          <p className="mt-3 text-[12.5px] text-text3" data-day-quiet>
+            {s.nudges.follow_day === false ? "Nudges keep the quiet hours you set in Nudges; switch on “Quiet hours follow your day” there to follow this." : `Quiet from ${clockWords(quiet.from)} to ${clockWords(quiet.to)} unless you turn that off in Nudges.`}
+          </p>
+        )}
+      </Card>
+      <h3 className="mb-2 text-[13px] font-semibold text-text2">Work</h3>
+      <Card className="mb-5">
+        <div className="grid grid-cols-3 gap-3">
+          <Field label="Work starts">
+            <TimeField value={p.work_start} onChange={(t) => saveProfile({ work_start: t })} placeholder="Not set" />
+          </Field>
+          <Field label="Work ends">
+            <TimeField value={p.work_end} onChange={(t) => saveProfile({ work_end: t })} placeholder="Not set" />
+          </Field>
+          <Field label="Work days">
+            <Select<WorkDays | null> value={p.work_days || null} onChange={(v) => saveProfile({ work_days: v })} options={[{ value: null, label: "Not set" }, ...WORK_DAYS.map((d) => ({ value: d, label: WORK_DAYS_WORD[d].replace(/^every/, "Every") }))]} />
+          </Field>
+        </div>
+      </Card>
+      <h3 className="mb-2 text-[13px] font-semibold text-text2">On this computer</h3>
+      <Card>
+        <Field label="Your currency" hint="Money is added up in it; entries in other currencies are listed but not mixed in">
+          <Select<string> value={s.currency} onChange={(v) => s.set({ currency: v })} options={CURRENCIES.map((c) => ({ value: c, label: c }))} />
+        </Field>
       </Card>
     </>
   );

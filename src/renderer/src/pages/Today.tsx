@@ -27,9 +27,9 @@ import { Sparkline } from "@/components/charts";
 import { ItemRow, TodoRow, toggleTodo } from "@/components/rows";
 import { useList, useRecords } from "@/store/records";
 import { useSettings } from "@/store/settings";
-import { useAuth } from "@/store/auth";
 import { edit } from "@/store/ui";
 import { attentionHref, attentionIcon, attentionText, useAttention } from "@/lib/attention";
+import { useDisplayName } from "@/lib/profile";
 import { useSync } from "@/store/sync";
 import { useFunds } from "@/lib/funds";
 import { FundLine } from "@/components/funds/FundLine";
@@ -64,7 +64,7 @@ export default function Today() {
   const people = useList("person");
   const clips = useList("clip");
   const currency = useSettings((s) => s.currency);
-  const name = useSettings((s) => s.name) || useAuth((s) => s.user?.name) || "";
+  const name = useDisplayName();
   const [text, setText] = useState("");
 
   const timeline = useMemo(() => dayTimeline({ event: events, reminder: reminders, todo: todos }, today), [events, reminders, todos, today]);
