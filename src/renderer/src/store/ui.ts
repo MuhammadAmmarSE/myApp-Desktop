@@ -31,7 +31,8 @@ export type EditKind =
   | "purchase"
   | "join"
   | "owed"
-  | "owed_step";
+  | "owed_step"
+  | "memory";
 export type Editing = { kind: EditKind; rec?: Rec | null; preset?: Record<string, any>; n: number };
 
 type UI = {

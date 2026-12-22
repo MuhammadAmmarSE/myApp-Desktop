@@ -9,7 +9,6 @@ import {
   AudioLines,
   Bell,
   Bot,
-  Brain,
   Check,
   CircleAlert,
   CircleCheck,
@@ -48,28 +47,28 @@ import { hush, loadVoices, loadVoiceStatus, speak, useSpeaking, useVoiceServer, 
 import { useListen } from "@/lib/listen";
 import { MicButton, MicLevel } from "@/components/assistant/Voice";
 import { ClaudeSessions } from "@/components/assistant/ClaudeSessions";
-import { clockWords, CURRENCIES, dayQuiet, describeRecord, memoryDateWord, THEMES, WORK_DAYS, WORK_DAYS_WORD, type ProfileData, type Rec, type Theme, type WorkDays } from "@myapp/core";
+import { clockWords, CURRENCIES, dayQuiet, THEMES, WORK_DAYS, WORK_DAYS_WORD, type ProfileData, type Theme, type WorkDays } from "@myapp/core";
 import { saveProfile, useProfile } from "@/lib/profile";
 import type { AppInfo, Prefs, ShortcutKey } from "@shared/ipc";
-import { Button, Card, confirmDialog, DatePicker, Field, Input, Kbd, Segmented, Select, Switch, Tag, Textarea, TimeField, toast } from "@/components/ui";
+import { Button, Card, confirmDialog, Field, Input, Kbd, Segmented, Select, Switch, Tag, Textarea, TimeField, toast } from "@/components/ui";
 import { BrandMark } from "@/components/shell/BrandMark";
 import { WALLPAPERS, wallpaperUrl } from "@/components/shell/Background";
 import { useSettings, type Background } from "@/store/settings";
 import { useAuth } from "@/store/auth";
 import { useOperator, type Connection } from "@/store/operator";
 import { syncNow, useSync } from "@/store/sync";
-import { useList, useRecords } from "@/store/records";
+import { useRecords } from "@/store/records";
 import { useUI } from "@/store/ui";
 import { api } from "@/lib/api";
 import { bridge, isMac } from "@/lib/bridge";
 import { describeAccelerator, heldWords, toAccelerator, whyNotShortcut } from "@/lib/accelerator";
 import { useGpu } from "@/lib/effects";
 import { exportAll, importRecords, readBackup } from "@/lib/exporter";
-import { setQuery, useQuery } from "@/lib/router";
+import { navigate, setQuery, useQuery } from "@/lib/router";
 import { ago, plural } from "@/lib/format";
 import { rise, opens } from "@/theme/motion";
 
-type SectionId = "appearance" | "you" | "reminders" | "startup" | "assistant" | "nudges" | "memory" | "account" | "data" | "about";
+type SectionId = "appearance" | "you" | "reminders" | "startup" | "assistant" | "nudges" | "account" | "data" | "about";
 const SECTIONS: { id: SectionId; label: string; icon: LucideIcon }[] = [
   { id: "appearance", label: "Appearance", icon: Palette },
   { id: "you", label: "About you", icon: UserIcon },
@@ -77,7 +76,6 @@ const SECTIONS: { id: SectionId; label: string; icon: LucideIcon }[] = [
   { id: "startup", label: "Startup & shortcut", icon: Power },
   { id: "assistant", label: "Assistant", icon: Bot },
   { id: "nudges", label: "Nudges", icon: BellRing },
-  { id: "memory", label: "What it remembers", icon: Brain },
   { id: "account", label: "Account & devices", icon: ShieldCheck },
   { id: "data", label: "Your data", icon: Database },
   { id: "about", label: "About", icon: Info },
@@ -102,6 +100,11 @@ function usePrefs() {
 export default function Settings() {
   const q = useQuery();
   const section: SectionId = (SECTIONS.find((s) => s.id === q.get("section"))?.id as SectionId) || "appearance";
+  // what it remembers has a page of its own now; an old link still lands there
+  const old = q.get("section") === "memory";
+  useEffect(() => {
+    if (old) navigate("/memory", { replace: true });
+  }, [old]);
   return (
     <div className="flex h-full" data-testid="settings">
       <aside className="w-[232px] shrink-0 border-r border-line px-3 py-6">
@@ -126,7 +129,6 @@ export default function Settings() {
               {section === "startup" && <Startup />}
               {section === "assistant" && <AssistantSettings />}
               {section === "nudges" && <NudgeSettings />}
-              {section === "memory" && <Memory />}
               {section === "account" && <Account />}
               {section === "data" && <Data />}
               {section === "about" && <About />}
@@ -513,94 +515,6 @@ const CONN: { key: "server" | "deepseek" | "elevenlabs" | "github" | "godaddy" |
   { key: "firebase", label: "Firebase", what: "Hosting and projects" },
   { key: "godaddy", label: "DNS", what: "Domain records (GoDaddy)" },
 ];
-// what the assistant keeps in mind about you: it proposes these in a chat (kept only if you save
-// them); here you read them, add your own, change one, or forget it
-function Memory() {
-  const all = useList("memory");
-  const list = useMemo(() => all.slice().sort((a, b) => b.updated_at - a.updated_at), [all]);
-  const [text, setText] = useState("");
-  const [topic, setTopic] = useState("");
-  const [editing, setEditing] = useState<string | null>(null);
-  const [draft, setDraft] = useState("");
-  const add = () => {
-    if (!text.trim()) return;
-    useRecords.getState().create("memory", { text: text.trim(), topic: topic.trim() || undefined });
-    setText("");
-    setTopic("");
-    toast.success("It will keep that in mind");
-  };
-  const save = (id: string) => {
-    if (draft.trim()) useRecords.getState().update<"memory">(id, { text: draft.trim() });
-    setEditing(null);
-  };
-  // what each one's line says: its topic, who or what it's about, from when
-  const byId = useRecords((st) => st.byId);
-  const detailOf = (m: Rec<"memory">) => {
-    const about: string[] = [];
-    for (const id of m.data.related_ids || []) {
-      const r = byId[id] as unknown as Rec | undefined;
-      if (r && !r.deleted) about.push(describeRecord(r.kind, r.data).title);
-    }
-    const parts: string[] = [];
-    if (m.data.topic) parts.push(`About ${m.data.topic}`);
-    if (about.length) parts.push(about.length > 2 ? `${about.slice(0, 2).join(", ")} +${about.length - 2}` : about.join(", "));
-    const when = memoryDateWord(m.data.date);
-    if (when) parts.push(`from ${/^(Today|Yesterday|Tomorrow)$/.test(when) ? when.toLowerCase() : when}`);
-    return parts.join(" · ");
-  };
-  const forget = (id: string) => {
-    const rec = useRecords.getState().byId[id];
-    if (!rec) return;
-    useRecords.getState().remove(id);
-    toast.undo("Forgotten", () => useRecords.getState().restore(rec));
-  };
-  return (
-    <>
-      <Title title="What it remembers" sub="The assistant keeps these in mind when it answers you: the ones that matter most to what you're asking (by topic, who it's about, how recent) go to each conversation. Tell it about yourself in a chat and it offers to remember; or add something here." />
-      <Card className="mb-5" data-testid="memory-add">
-        <div className="flex flex-col gap-2.5">
-          <Input value={text} onChange={setText} onKeyDown={(e) => e.key === "Enter" && add()} placeholder="e.g. I work from home on Fridays" aria-label="Something to remember" />
-          <div className="flex gap-2">
-            <div className="flex-1">
-              <Input value={topic} onChange={setTopic} onKeyDown={(e) => e.key === "Enter" && add()} placeholder="About: work, family, food… (optional)" aria-label="About" />
-            </div>
-            <Button variant="primary" onClick={add} disabled={!text.trim()}>
-              Remember
-            </Button>
-          </div>
-        </div>
-      </Card>
-      {list.length ? (
-        <Card>
-          {list.map((m) => (
-            <div key={m.id} className="group flex items-center gap-3 border-b border-line py-3 last:border-0" data-memory={m.id}>
-              <span className="grid h-9 w-9 shrink-0 place-items-center rounded-[10px] bg-surface2 text-text2 hairline">
-                <Brain size={16} />
-              </span>
-              <div className="min-w-0 flex-1">
-                {editing === m.id ? (
-                  <Input value={draft} onChange={setDraft} autoFocus onKeyDown={(e) => (e.key === "Enter" ? save(m.id) : e.key === "Escape" ? setEditing(null) : undefined)} onBlur={() => save(m.id)} aria-label="What it remembers" />
-                ) : (
-                  <button type="button" className="block w-full text-left" onClick={() => (setEditing(m.id), setDraft(m.data.text))}>
-                    <div className="text-[13.5px]">{m.data.text}</div>
-                    {detailOf(m) && <div className="text-[12px] text-text3">{detailOf(m)}</div>}
-                  </button>
-                )}
-              </div>
-              <DatePicker size="sm" value={m.data.date || null} placeholder="From when" onChange={(d) => useRecords.getState().update<"memory">(m.id, { date: d })} />
-              <Button size="xs" variant="ghost" className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100" onClick={() => forget(m.id)}>
-                Forget
-              </Button>
-            </div>
-          ))}
-        </Card>
-      ) : (
-        <div className="text-[13px] text-text3">Nothing yet.</div>
-      )}
-    </>
-  );
-}
-
 // the natural voice on your server (ElevenLabs): on or off here, which voice, and hearing it
 function VoiceRows() {
   const voice = useVoiceServer();

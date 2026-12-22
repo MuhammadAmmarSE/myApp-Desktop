@@ -1,7 +1,7 @@
 // What Search looks through: every record, every page, and things you can do (add something,
 // switch the theme, sync). Each entry says how it looks and what opening it does; the ranking is
 // core's `search`, the same as on the phone.
-import { THEMES, groupNumber, profileSummary, isoDate, minutesInWords, type Kind, type Rec, type SearchDoc } from "@myapp/core";
+import { MEMORY_TYPE_WORD, THEMES, groupNumber, memoryExpired, memoryType, profileSummary, isoDate, minutesInWords, type Kind, type Rec, type SearchDoc } from "@myapp/core";
 import { dayWord, money, monthDay, shortDate, time12 } from "./format";
 import { logTitle } from "./car";
 import type { EditKind } from "@/store/ui";
@@ -91,7 +91,7 @@ export function commands(mod = "Ctrl"): Entry[] {
     page("saved", "Saved text", "/saved", "clips copy paste snippets"),
     page("money", "Money", "/money", "expenses spending income budget charts", `${mod} 6`),
     page("about", "About you", "/settings?section=you", "about me profile my name call me work hours working day starts ends languages short answers"),
-    page("memory", "What the assistant remembers", "/settings?section=memory", "memory memories remember about me preferences ai knows"),
+    page("memory", "What the assistant remembers", "/memory", "memory memories remember about me preferences pinned ai knows"),
     page("nudges", "Nudges", "/nudges", "nudges reminders heads up snoozed reminded"),
     page("people", "People and dates", "/people", "birthdays anniversaries family contacts", `${mod} 7`),
     page("car", "My car", "/car", "fuel petrol service insurance papers vehicle"),
@@ -260,7 +260,16 @@ export function recordEntries(lists: { [K in Kind]: Rec<K>[] }, ctx: { currency:
     });
   for (const n of lists.nudge || []) out.push({ id: n.id, kind: "nudge", group: "nudge", title: n.data.text, keywords: `nudge reminder ${n.data.reason || ""}`, detail: `Nudge · ${n.data.status === "done" || n.data.status === "dismissed" ? "past" : "waiting"}`, open: { to: "/nudges" } });
   for (const p of lists.profile || []) out.push({ id: p.id, kind: "profile", group: "profile", title: p.data.name ? `About you: ${p.data.name}` : "About you", keywords: [p.data.about, p.data.city, p.data.languages].filter(Boolean).join(" "), detail: profileSummary(p.data) || "About you", open: { to: "/settings?section=you" } });
-  for (const m of lists.memory || []) out.push({ id: m.id, kind: "memory", group: "memory", title: m.data.text, keywords: m.data.topic, detail: m.data.topic ? `Remembered · ${m.data.topic}` : "Remembered", open: { to: "/settings?section=memory" } });
+  for (const m of lists.memory || [])
+    out.push({
+      id: m.id,
+      kind: "memory",
+      group: "memory",
+      title: m.data.text,
+      keywords: `${m.data.topic || ""} ${MEMORY_TYPE_WORD[memoryType(m.data)].name}${m.data.pinned ? " pinned" : ""}`,
+      detail: ["Remembered", m.data.pinned ? "Pinned" : MEMORY_TYPE_WORD[memoryType(m.data)].name, m.data.topic || "", memoryExpired(m.data, today) ? "no longer applies" : ""].filter(Boolean).join(" · "),
+      open: { to: "/memory" },
+    });
   for (const t of lists.thing)
     out.push({
       id: t.id,

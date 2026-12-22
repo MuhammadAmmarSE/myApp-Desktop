@@ -103,6 +103,17 @@ main process (Node)                       screens (Chromium, sandboxed)
   the check, the Today card, snoozing and ringing; alerts are scheduled again when it changes).
   The currency stays on this computer. Unit-tested in `test/unit/proposals.test.ts`, end to end in
   the "about you" scenario.
+- **What it remembers** (`pages/Memory.tsx`, `components/forms/MemoryEditor.tsx`, core's
+  `memory.ts`): Memory in the sidebar (the old Settings → What it remembers link lands there).
+  The memories grouped by core's `memoryGroups`: Pinned, then each kind (preferences, facts,
+  routines, goals, decisions, for now), then "No longer applies" for ones past their end date
+  (the assistant leaves those out; "Still true" brings one back). Search covers the words,
+  topic, kind and who they're about. Keyboard and several at once (`useListNav`, `BulkBar`):
+  Space pins or unpins, Delete forgets (with Undo). The editor (in the drawer, `edit("memory")`)
+  has the kind, "True until", the pin, a topic and from when; as you type it says when a memory
+  already says that (`memoryDuplicate`), and saving a near repeat changes that one instead
+  (`memoryMerged`, with Undo). Search and nudges open the page. End to end in
+  `test/e2e/run.js` ("memory: kinds, an end date and a pin…").
 - **The small orb** (`components/orb/Orb.tsx`): drawn beside "Working on it" at about 30 px, its
   ring, streak and moons keep a width you can see (at least a pixel or so on screen), and the
   streak is the planet's colour with a light core, so it shows on a light page too. After a save

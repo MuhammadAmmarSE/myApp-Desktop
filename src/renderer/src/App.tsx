@@ -57,6 +57,7 @@ const Interests = lazy(() => import("@/pages/Interests"));
 const Assistant = lazy(() => import("@/pages/Assistant"));
 const Settings = lazy(() => import("@/pages/Settings"));
 const Nudges = lazy(() => import("@/pages/Nudges"));
+const Memory = lazy(() => import("@/pages/Memory"));
 const Quick = lazy(() => import("@/pages/Quick"));
 
 const ROUTES: [string, ComponentType<{ params: Record<string, string> }>][] = [
@@ -82,6 +83,7 @@ const ROUTES: [string, ComponentType<{ params: Record<string, string> }>][] = [
   ["/assistant/:id", Assistant],
   ["/settings", Settings],
   ["/nudges", Nudges],
+  ["/memory", Memory],
 ];
 
 // one key per section, so moving inside a section (one note to the next) doesn't replay the entrance

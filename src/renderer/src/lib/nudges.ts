@@ -169,7 +169,7 @@ const ROUTE: Partial<Record<string, (r: Rec) => string>> = {
   client: () => "/work",
   server: () => "/work?tab=servers",
   domain: () => "/work?tab=domains",
-  memory: () => "/settings?section=memory",
+  memory: () => "/memory",
 };
 
 // where Open goes: the record's own page (or its list), Money for a money nudge

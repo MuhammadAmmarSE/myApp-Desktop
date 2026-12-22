@@ -431,7 +431,55 @@ ok("guide: every kind of record belongs to a built feature; features are found b
 ok("memory: a kind of its own, proposed and described like any record", () => {
   const ch = c.cleanChange({ op: "create", kind: "memory", data: { text: "Works from home on Fridays", topic: "work" } }, { today: "2026-11-27", get: () => null });
   assert.deepStrictEqual(ch.change.data, { text: "Works from home on Fridays", topic: "work" });
-  assert.deepStrictEqual(c.describeChange(ch.change), { verb: "New memory", title: "Works from home on Fridays", detail: "About work" });
+  assert.deepStrictEqual(c.describeChange(ch.change), { verb: "New memory", title: "Works from home on Fridays", detail: "Fact · about work" });
+});
+ok("memory: types, an end date, pins, duplicates and the order screens list them in", () => {
+  const today = "2026-12-22";
+  // proposed with a type and an end date; the assistant can't pin
+  const ch = c.cleanChange({ op: "create", kind: "memory", data: { text: "Visiting Lahore this week", type: "temporary", until: "2026-12-27", pinned: true } }, { today, get: () => null });
+  assert.deepStrictEqual(ch.change.data, { text: "Visiting Lahore this week", type: "temporary", until: "2026-12-27" });
+  assert.deepStrictEqual(ch.ignored, ["pinned"]);
+  assert.strictEqual(c.describeRecord("memory", { ...ch.change.data, pinned: true }, { today }).detail, "Pinned · For now · until Sunday");
+  // an older memory with no type is a fact; one past its end date no longer applies
+  assert.strictEqual(c.memoryType({ text: "x" }), "fact");
+  assert.strictEqual(c.memoryExpired({ until: "2026-12-21" }, today), true);
+  assert.strictEqual(c.memoryExpired({ until: "2026-12-22" }, today), false, "true through its last day");
+  assert.strictEqual(c.memoryUntilWord({ until: "2026-12-01" }, today), "ended Tue 1 Dec");
+  const at = (n) => 1000 + n;
+  const list = [
+    { id: "m1", data: { text: "Takes chai without sugar", type: "preference" }, updated_at: at(1) },
+    { id: "m2", data: { text: "Son was born in December", type: "fact" }, updated_at: at(2) },
+    { id: "m3", data: { text: "The office moved to the second floor", type: "fact", pinned: true }, updated_at: at(3) },
+    { id: "m4", data: { text: "Visiting Lahore until Sunday", type: "temporary", until: "2026-12-20" }, updated_at: at(9) },
+    { id: "m5", data: { text: "Reviews pull requests every morning", type: "routine" }, updated_at: at(5) },
+    { id: "m6", data: { text: "Gym on Mondays and Thursdays" }, updated_at: at(6) },
+  ];
+  // pinned and preferences always come, first; the ended one never; the rest by what's asked
+  assert.deepStrictEqual(c.rankMemories(list, { query: "what about the gym", today }, 3).map((x) => x.id), ["m3", "m1", "m6"]);
+  assert.ok(!c.rankMemories(list, { query: "Lahore trip", today }, 10).some((x) => x.id === "m4"), "ended: left out");
+  // a new memory saying what one says already
+  assert.deepStrictEqual(c.memoryDuplicate("takes chai without sugar!", list), { memory: list[0], same: true });
+  const like = c.memoryDuplicate("Takes his chai without any sugar", list);
+  assert.strictEqual(like.memory.id, "m1");
+  assert.strictEqual(like.same, false);
+  assert.strictEqual(c.memoryDuplicate("Takes his chai without any sugar at all", list).memory.id, "m1", "most of its words");
+  assert.strictEqual(c.memoryDuplicate("Likes green tea in the evening", list), null);
+  assert.strictEqual(c.memoryDuplicate("Gym on Tuesdays and Fridays", list), null, "half its words: a different thing");
+  assert.strictEqual(c.memoryDuplicate("Likes colour number 4", [{ id: "x", data: { text: "Likes colour number 3" } }]), null, "numbers count");
+  assert.strictEqual(c.memoryDuplicate("Takes chai without sugar", list, "m1"), null, "not itself, when it's the one being changed");
+  // screens: pinned, then by type, ended last
+  assert.deepStrictEqual(c.memoryGroups(list, today).map((g) => [g.key, g.items.map((x) => x.id)]), [
+    ["pinned", ["m3"]],
+    ["preference", ["m1"]],
+    ["fact", ["m6", "m2"]],
+    ["routine", ["m5"]],
+    ["ended", ["m4"]],
+  ]);
+  // a near repeat kept as a change: the new words, the old kind and pin unless the new one set them
+  const merged = c.memoryMerged({ text: "Takes chai without sugar", type: "preference", pinned: true, topic: "food", related_ids: ["p1"] }, { text: "Takes his chai without any sugar", type: "fact", related_ids: ["p2"] });
+  assert.deepStrictEqual(merged, { text: "Takes his chai without any sugar", type: "preference", until: null, pinned: true, topic: "food", date: null, related_ids: ["p1", "p2"] });
+  assert.strictEqual(c.memoryMerged({ text: "In town", type: "fact" }, { text: "In town till Friday", type: "temporary", until: "2026-12-25" }).until, "2026-12-25");
+  assert.strictEqual(c.memoryMerged({ text: "In town", type: "fact" }, { text: "In town till Friday", type: "temporary" }).type, "temporary");
 });
 ok("hisaab: what they gave, what you spent, left, over, settled, and the text to send", () => {
   const fund = { id: "f1", data: { from: "Mother", purpose: "Groceries", amount: 5000, currency: "PKR", date: "2026-11-20", moves: [] } };

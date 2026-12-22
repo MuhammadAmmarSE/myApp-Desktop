@@ -12,7 +12,7 @@
 // The rules here: never two waiting nudges about the same record, never the same text twice in a
 // month, at most `cap` (4 at most) a day, never during quiet hours, and a nudge whose reason has
 // gone (the to-do is done, the loan is paid) quietly ends. Pure, so it's tested here once.
-import { addDays, daysBetween, isoDate, isValidTime, nextOccurrence, parseDate, toEpoch, yearsAt } from "./dates";
+import { addDays, daysBetween, isoDate, isValidTime, nextOccurrence, toEpoch, yearsAt } from "./dates";
 import { dayWord, money, time12 } from "./format";
 import { fundSummary } from "./funds";
 import { NUDGE_CATEGORIES, type Kind, type NudgeCategory, type NudgeData, type NudgeKind } from "./kinds";
@@ -580,41 +580,3 @@ export function pruneSent(sent: Record<string, number>, now: number): Record<str
   for (const k of Object.keys(sent)) if (now - sent[k] < 4 * 86400000) out[k] = sent[k];
   return out;
 }
-
-// ---------- context for a new conversation ----------
-
-const STOP = new Set(
-  "the a an and or but to of in on at for with from by is are was were be been it its this that these those i me my mine you your we our they them their he she his her what when where who how why do does did can could should would will shall have has had not no yes so if then than just about into over please want need get got make let tell".split(
-    " ",
-  ),
-);
-const words = (s: string) =>
-  nudgeText(s)
-    .split(" ")
-    .filter((w) => w.length > 2 && !STOP.has(w));
-
-// The memories most worth bringing into a conversation that starts with `query`: sharing words with
-// it (or its topic named), about a record it mentions, and newer ones first when nothing matches.
-export function rankMemories<M extends { id: string; data: { text: string; topic?: string; related_ids?: string[]; date?: string | null }; updated_at?: number }>(
-  memories: M[],
-  opts: { query?: string; related?: string[]; today?: string },
-  n = 12,
-): M[] {
-  const q = new Set(words(opts.query || ""));
-  const related = new Set(opts.related || []);
-  const today = opts.today || isoDate();
-  const scored = memories.map((m) => {
-    const w = new Set(words(`${m.data.text} ${m.data.topic || ""}`));
-    let s = 0;
-    for (const x of q) if (w.has(x)) s += 3;
-    if (m.data.topic && q.has(nudgeText(m.data.topic))) s += 2;
-    if ((m.data.related_ids || []).some((id) => related.has(id))) s += 4;
-    if (m.data.date && daysBetween(m.data.date, today) <= 30 && daysBetween(m.data.date, today) >= 0) s += 0.5;
-    return { m, s };
-  });
-  scored.sort((a, b) => b.s - a.s || (b.m.updated_at || 0) - (a.m.updated_at || 0) || a.m.id.localeCompare(b.m.id));
-  return scored.slice(0, n).map((x) => x.m);
-}
-
-// a date the memory's line can carry: "(since 12 Mar)"
-export const memoryDateWord = (date: string | null | undefined, today = isoDate()) => (date && parseDate(date).getTime() ? dayWord(date, today) : "");

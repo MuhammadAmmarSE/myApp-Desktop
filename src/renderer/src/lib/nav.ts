@@ -1,5 +1,5 @@
 // The pages, in the sidebar's order, with their icons and shortcuts.
-import { Bot, Briefcase, CalendarDays, Car, CheckSquare, Bookmark, LayoutDashboard, NotebookPen, Package, ShoppingCart, Sparkles, Users, Wallet, type LucideIcon } from "lucide-react";
+import { Bot, Brain, Briefcase, CalendarDays, Car, CheckSquare, Bookmark, LayoutDashboard, NotebookPen, Package, ShoppingCart, Sparkles, Users, Wallet, type LucideIcon } from "lucide-react";
 
 export type NavItem = { to: string; label: string; icon: LucideIcon; n?: string; badge?: BadgeKey };
 export type BadgeKey = "today" | "overdue" | "buy" | "dates" | "car" | "things" | "work" | "interests" | "approvals";
@@ -32,7 +32,13 @@ export const NAV: { title: string; items: NavItem[] }[] = [
       { to: "/interests", label: "Interests", icon: Sparkles, badge: "interests" },
     ],
   },
-  { title: "Help", items: [{ to: "/assistant", label: "Assistant", icon: Bot, n: "8", badge: "approvals" }] },
+  {
+    title: "Help",
+    items: [
+      { to: "/assistant", label: "Assistant", icon: Bot, n: "8", badge: "approvals" },
+      { to: "/memory", label: "Memory", icon: Brain },
+    ],
+  },
 ];
 
 export const ALL_PAGES = NAV.flatMap((g) => g.items);

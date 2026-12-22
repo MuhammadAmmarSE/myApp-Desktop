@@ -324,11 +324,20 @@ export interface WishData {
 // and delete them in the app; the assistant proposes new ones and you save them, like any change.
 // These are also the context the assistant brings to each new conversation: the ones most relevant
 // to what you ask first (nudges.ts rankMemories), each with what it's about and when it was true.
+// what sort of thing a memory is: how you like things, a fact about your life, something you do
+// regularly, something you're working towards, something you decided, or something true only for a
+// while (give it an `until`)
+export const MEMORY_TYPES = ["preference", "fact", "routine", "goal", "decision", "temporary"] as const;
+export type MemoryType = (typeof MEMORY_TYPES)[number];
+
 export interface MemoryData {
   text: string;
   topic?: string; // a word or two to group by: "work", "family", "food"
   related_ids?: string[]; // records it's about (a person, a project)
   date?: string | null; // YYYY-MM-DD: when it was said or became true
+  type?: MemoryType | null; // none: an older memory, read as a fact
+  until?: string | null; // YYYY-MM-DD: true up to this day; after it, it no longer applies
+  pinned?: boolean; // always in the assistant's mind (only you pin; the assistant never does)
   [k: string]: unknown;
 }
 

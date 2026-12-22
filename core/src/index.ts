@@ -22,3 +22,4 @@ export * from "./purchase";
 export * from "./nudges";
 export * from "./attention";
 export * from "./profile";
+export * from "./memory";

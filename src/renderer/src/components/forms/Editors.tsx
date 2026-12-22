@@ -1,7 +1,7 @@
 // The editor drawer: one place where any record is added or changed, from any page (and from
 // Search, the tray and the menu). It slides in from the right and leaves the page in view.
 import { useMemo, useState } from "react";
-import { Banknote, Bell, Bookmark, Briefcase, Cake, CalendarDays, Car, CheckSquare, Clock, Gamepad2, Gift, Globe, HandCoins, Languages, Package, PiggyBank, ArrowRightLeft, ListPlus, Plus, ReceiptText, Server, ShoppingCart, Sparkles, Timer, Trash2, Undo2, UserRound, Users, Wallet, Wrench, type LucideIcon } from "lucide-react";
+import { Banknote, Bell, Bookmark, Brain, Briefcase, Cake, CalendarDays, Car, CheckSquare, Clock, Gamepad2, Gift, Globe, HandCoins, Languages, Package, PiggyBank, ArrowRightLeft, ListPlus, Plus, ReceiptText, Server, ShoppingCart, Sparkles, Timer, Trash2, Undo2, UserRound, Users, Wallet, Wrench, type LucideIcon } from "lucide-react";
 import {
   groupNumber,
   addDays,
@@ -54,6 +54,7 @@ import { PurchaseForm } from "./Purchase";
 import { CategoryPicker } from "./CategoryPicker";
 import { JoinPurchaseForm } from "./JoinPurchase";
 import { OwedForm, OwedStepForm } from "./OwedEditors";
+import { MemoryForm } from "./MemoryEditor";
 import { PotForm, PotMoveForm, PotPicker, SplitEditor, splitAsNumbers, splitFromNumbers, splitOverNumbers } from "./PotEditors";
 import { autoSplit, suggestedPot, usePots } from "@/lib/pots";
 
@@ -88,6 +89,7 @@ const META: Record<EditKind, { icon: LucideIcon; add: string; edit: string; tone
   join: { icon: ListPlus, add: "Add to a purchase", edit: "Add to a purchase" },
   owed: { icon: Banknote, add: "Your money with someone", edit: "Edit" },
   owed_step: { icon: Banknote, add: "A step", edit: "A step" },
+  memory: { icon: Brain, add: "Something to remember", edit: "Edit what it remembers" },
 };
 
 const undoToast = (text: string, rec: Rec) => toast.undo(text, () => useRecords.getState().restore(rec));
@@ -1453,6 +1455,7 @@ const FORMS: Record<EditKind, (p: FormProps<any>) => React.ReactElement> = {
   join: ({ rec, close }) => <JoinPurchaseForm rec={rec} close={close} />,
   owed: ({ rec, preset, close }) => <OwedForm rec={rec} preset={preset} close={close} />,
   owed_step: ({ preset, close }) => <OwedStepForm preset={preset} close={close} />,
+  memory: ({ rec, close }) => <MemoryForm rec={rec} close={close} />,
 };
 
 // "Took some back from Abu" / "Ali paid back"

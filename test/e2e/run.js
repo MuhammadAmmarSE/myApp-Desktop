@@ -805,16 +805,57 @@ async function scenario(name, fn, always = false) {
     await win.getByTestId("owed-left").getByText("Settled").waitFor();
   });
 
-  await scenario("settings: what the assistant remembers, added and forgotten", async () => {
+  await scenario("memory: kinds, an end date and a pin; a near repeat changes the one it repeats; grouped, searched, and forgotten together", async () => {
+    // the old Settings link lands on the page of its own
     await go("/settings?section=memory");
-    await win.getByLabel("Something to remember").fill("I take chai without sugar");
-    await win.getByLabel("About", { exact: true }).fill("food");
-    await win.getByTestId("memory-add").getByRole("button", { name: "Remember" }).click();
-    const m = await until("the memory on the server", async () => (await live("memory")).find((r) => r.data.text === "I take chai without sugar" && r.data.topic === "food"));
-    const row = win.locator(`[data-memory="${m.id}"]`);
-    await row.hover();
-    await row.getByRole("button", { name: "Forget" }).click();
-    await until("forgotten on the server", async () => !(await live("memory")).some((r) => r.id === m.id));
+    const page = win.getByTestId("memory-groups").or(win.getByRole("button", { name: "Remember something" }));
+    await page.first().waitFor();
+    const drawer = () => win.getByRole("dialog");
+    const add = async (text, kind, extra) => {
+      await win.getByRole("button", { name: "Remember something" }).click();
+      await drawer().getByLabel("What to remember").fill(text);
+      await drawer().getByRole("button", { name: kind, exact: true }).click();
+      if (extra) await extra();
+    };
+    // a preference, pinned, about food
+    await add("I take chai without sugar", "Preference", async () => {
+      await drawer().getByRole("switch", { name: "Pinned" }).click();
+      await drawer().getByLabel("About", { exact: true }).fill("food");
+    });
+    await drawer().getByRole("button", { name: /^Save/ }).click();
+    const chai = await until("the pinned preference on the server", async () => (await live("memory")).find((r) => r.data.text === "I take chai without sugar" && r.data.type === "preference" && r.data.pinned === true && r.data.topic === "food"));
+    // something true for now, until a week from today
+    await add("In Islamabad for a work trip", "For now", async () => {
+      await drawer().getByRole("button", { name: "In a week" }).click();
+    });
+    await drawer().getByRole("button", { name: /^Save/ }).click();
+    const d = new Date();
+    const week = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 7);
+    const iso = `${week.getFullYear()}-${String(week.getMonth() + 1).padStart(2, "0")}-${String(week.getDate()).padStart(2, "0")}`;
+    const trip = await until("the one for now on the server", async () => (await live("memory")).find((r) => r.data.text === "In Islamabad for a work trip" && r.data.type === "temporary" && r.data.until === iso));
+    // a near repeat: said before saving, and saving changes the first one
+    await win.getByRole("button", { name: "Remember something" }).click();
+    await drawer().getByLabel("What to remember").fill("I take my chai without any sugar");
+    await drawer().getByText(/^Nearly the same as “I take chai without sugar”/).waitFor();
+    await drawer().getByRole("button", { name: "Change that one" }).click();
+    await until("the first one changed, not a second", async () => {
+      const list = (await live("memory")).filter((r) => /chai/.test(r.data.text));
+      return list.length === 1 && list[0].id === chai.id && list[0].data.text === "I take my chai without any sugar" && list[0].data.type === "preference" && list[0].data.pinned === true;
+    });
+    // grouped by kind: pinned first, for now after
+    const order = await win.locator("[data-memory-group]").evaluateAll((els) => els.map((e) => e.getAttribute("data-memory-group")));
+    if (order.indexOf("pinned") !== 0 || order.indexOf("temporary") < 1) throw new Error(`groups in the wrong order: ${order.join(", ")}`);
+    await win.locator(`[data-memory="${trip.id}"]`).getByText(/until /).waitFor();
+    // search narrows it
+    await win.getByLabel("Search what it remembers").fill("islamabad");
+    await win.locator(`[data-memory="${chai.id}"]`).waitFor({ state: "detached" });
+    await win.locator(`[data-memory="${trip.id}"]`).waitFor();
+    await win.getByLabel("Search what it remembers").fill("");
+    // both chosen, then forgotten together
+    await win.locator(`[data-memory="${chai.id}"]`).click({ modifiers: ["Control"] });
+    await win.locator(`[data-memory="${trip.id}"]`).click({ modifiers: ["Control"] });
+    await win.getByTestId("bulk-bar").getByRole("button", { name: "Forget" }).click();
+    await until("both forgotten on the server", async () => !(await live("memory")).some((r) => r.id === chai.id || r.id === trip.id));
   });
 
   await scenario("nudges: the app's own check finds a to-do past its day; a reminder the assistant sets is saved by itself, waits on Today, is snoozed, done, and cleared", async () => {
