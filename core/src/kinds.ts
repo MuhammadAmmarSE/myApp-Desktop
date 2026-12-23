@@ -211,6 +211,8 @@ export interface ProjectData {
   due?: string | null; // YYYY-MM-DD, when it should be finished
   repo?: string; // where the code lives
   url?: string; // where it's live
+  server_id?: string | null; // the server it runs on (its domains can say too)
+  claude_session?: string; // the Claude Code session that works on it (its claude.ai/code link)
   notes?: string;
   pinned?: boolean;
   timer_from?: number | null; // a timer running since then (epoch ms); stopping it logs the time

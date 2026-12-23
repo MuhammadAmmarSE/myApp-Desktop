@@ -6,8 +6,8 @@
 import { useMemo } from "react";
 import { motion } from "motion/react";
 import clsx from "clsx";
-import { ArrowLeft, Banknote, Brain, Briefcase, CheckCircle2, CheckSquare, Clock, Code2, Copy, ExternalLink, Globe, Mail, Pencil, Play, Plus, RefreshCw, Server, Square, Trash2, UserRound, Wallet } from "lucide-react";
-import { isoDate, minutesInWords, daysWord, renewal, type Rec } from "@myapp/core";
+import { ArrowLeft, Banknote, Bot, Brain, Briefcase, CheckCircle2, CheckSquare, Clock, Code2, Copy, ExternalLink, Globe, Mail, Pencil, Play, Plus, RefreshCw, Server, Square, Trash2, UserRound, Wallet } from "lucide-react";
+import { isoDate, minutesInWords, daysWord, renewal, repoLink, type Rec } from "@myapp/core";
 import { Button, Card, CardTitle, Empty, IconButton, Stat, Tag, toast, useContextMenu } from "@/components/ui";
 import { ColumnChart, Legend } from "@/components/charts";
 import { statusWord } from "@/components/forms/WorkEditors";
@@ -240,7 +240,7 @@ export default function WorkProject({ params }: { params: Record<string, string>
                     </>
                   )}
                 </dl>
-                {(p.repo || p.url) && (
+                {(p.repo || p.url || v.place.session) && (
                   <div className="mt-3 flex flex-col gap-1.5">
                     {p.url && (
                       <button type="button" onClick={() => void bridge.app.openExternal(link(p.url!))} className="flex items-center gap-2 rounded-[10px] bg-surface2 px-3 py-2 text-left text-[12.5px] hairline hover:text-accent-text">
@@ -249,9 +249,15 @@ export default function WorkProject({ params }: { params: Record<string, string>
                       </button>
                     )}
                     {p.repo && (
-                      <button type="button" onClick={() => void bridge.app.openExternal(link(p.repo!))} className="flex items-center gap-2 rounded-[10px] bg-surface2 px-3 py-2 text-left text-[12.5px] hairline hover:text-accent-text">
+                      <button type="button" onClick={() => void bridge.app.openExternal(repoLink(p.repo) || link(p.repo!))} className="flex items-center gap-2 rounded-[10px] bg-surface2 px-3 py-2 text-left text-[12.5px] hairline hover:text-accent-text">
                         <Code2 size={14} className="shrink-0 text-text3" />
                         <span className="min-w-0 flex-1 truncate font-mono">{p.repo}</span>
+                      </button>
+                    )}
+                    {v.place.session && (
+                      <button type="button" onClick={() => void bridge.app.openExternal(v.place.session!.url)} className="flex items-center gap-2 rounded-[10px] bg-surface2 px-3 py-2 text-left text-[12.5px] hairline hover:text-accent-text" data-testid="claude-session-link">
+                        <Bot size={14} className="shrink-0 text-text3" />
+                        <span className="min-w-0 flex-1 truncate">Its Claude session</span>
                       </button>
                     )}
                   </div>

@@ -353,6 +353,7 @@ const TITLES: Record<string, string> = {
   my_overview: "Looked at your day",
   propose_changes: "Changes for you to save",
   app_guide: "Looked up how the app works",
+  project_map: "Looked at what runs where",
 };
 
 // what a step card says in one line, and what it shows in code type underneath
@@ -362,6 +363,11 @@ export function describeStep(s: Step): { title: string; code: string; why: strin
   if (s.tool === "run_command") return { title, code: a.command || "", why: a.why || "" };
   if (s.tool === "read_file") return { title, code: a.path || "", why: "" };
   if (s.tool === "write_file") return { title: a.append ? "Added to a file" : title, code: a.path || "", why: a.why || "" };
+  if (s.tool === "github") {
+    const m = String(a.method).toUpperCase() === "PUT" && /\/repos\/([^/]+\/[^/]+)\/pulls\/(\d+)\/merge\/?$/.exec(String(a.path || ""));
+    if (m) return { title: s.status === "ok" ? "Merged a pull request" : "Merge a pull request", code: `${m[1]} #${m[2]}`, why: a.why || "" };
+  }
+  if (s.tool === "project_map") return { title: a.check ? "Checked what runs where" : title, code: a.project || "", why: "" };
   if (s.tool === "github") return { title, code: `${a.method || "GET"} ${a.path || ""}`, why: a.why || "" };
   if (s.tool === "set_repo_secret") return { title, code: `${a.name} → ${a.repo}`, why: a.why || "" };
   if (s.tool === "dns") return { title, code: `${a.action} ${a.type || ""} ${a.name ? `${a.name}.` : ""}${a.domain || ""}${a.data ? ` → ${a.data}` : ""}`.replace(/\s+/g, " "), why: a.why || "" };
@@ -390,6 +396,52 @@ export function describeStep(s: Step): { title: string; code: string; why: strin
     return { title, code: words || (from ? (to > from ? `steps ${from}–${to}` : `step ${from}`) : ""), why: "" };
   }
   return { title, code: "", why: "" };
+}
+
+// The pull request a question is about ("Merge #7 …"), as the server read it from GitHub: what's in
+// it, how much it changes, and whether its checks passed. null when the question isn't a merge.
+export interface PullRequestCard {
+  title: string; // "Add a contact page"
+  number: number;
+  url: string;
+  where: string; // "o/site · claude/contact → main"
+  size: string; // "3 commits, 2 files, +41 −6"
+  checks: { text: string; tone: "success" | "warn" | "danger" | "muted" };
+  files: { file: string; change: string }[];
+  more: number; // files not listed
+  commit: string; // only this one is merged
+}
+export function pullRequestCard(detail: Record<string, any> | null | undefined): PullRequestCard | null {
+  const p = detail && detail.pull_request;
+  if (!p || typeof p !== "object" || !p.number || !p.repo) return null;
+  const n = (v: unknown) => (Number(v) > 0 ? Math.round(Number(v)) : 0);
+  const many = (k: number, one: string) => `${k} ${one}${k === 1 ? "" : "s"}`;
+  const files = (Array.isArray(p.changed) ? p.changed : [])
+    .filter((f: any) => f && typeof f.file === "string")
+    .slice(0, 8)
+    .map((f: any) => ({ file: f.file as string, change: `+${n(f.added)} −${n(f.removed)}` }));
+  const k = p.checks;
+  const failing: string[] = k && Array.isArray(k.failing) ? k.failing.map(String) : [];
+  const checks: PullRequestCard["checks"] = !k
+    ? { text: "Its checks couldn't be read", tone: "warn" }
+    : n(k.failed)
+      ? { text: `${many(n(k.failed), "check")} failed${failing.length ? `: ${failing.join(", ")}` : ""}${n(k.running) ? `; ${n(k.running)} still running` : ""}`, tone: "danger" }
+      : n(k.running)
+        ? { text: `${many(n(k.running), "check")} still running${n(k.passed) ? `, ${n(k.passed)} passed` : ""}`, tone: "warn" }
+        : n(k.passed)
+          ? { text: n(k.passed) === 1 ? "Its check passed" : n(k.passed) === 2 ? "Both checks passed" : `All ${n(k.passed)} checks passed`, tone: "success" }
+          : { text: "No checks ran on it", tone: "muted" };
+  return {
+    title: String(p.title || `Pull request #${p.number}`),
+    number: n(p.number),
+    url: /^https:\/\//.test(String(p.url || "")) ? String(p.url) : "",
+    where: `${p.repo} · ${p.from || "?"} → ${p.into || "?"}`,
+    size: [n(p.commits) ? many(n(p.commits), "commit") : "", n(p.files) ? many(n(p.files), "file") : "", `+${n(p.additions)} −${n(p.deletions)}`].filter(Boolean).join(", "),
+    checks,
+    files,
+    more: Math.max(0, n(p.files) - files.length),
+    commit: String(p.commit || ""),
+  };
 }
 
 // Your Claude Code sessions on claude.ai: the session's ID from what you paste (its ID, or its

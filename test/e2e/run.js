@@ -1299,6 +1299,35 @@ async function scenario(name, fn, always = false) {
     await win.getByTestId("client-table").locator("tr").filter({ hasText: "Sample Traders" }).getByText(/^Rs [\d,]+$/).waitFor();
   });
 
+  await scenario("work: a project says which server it runs on and which Claude session works on it; the server says what runs there", async () => {
+    const site = (await live("project")).find((r) => r.data.name === "Traders website");
+    const vps = (await live("server")).find((r) => r.data.name === "Main VPS");
+    await go(`/work/${site.id}`);
+    await win.getByRole("button", { name: /^Edit/ }).first().click();
+    await field("Claude session").fill("the usual one");
+    await dialog().getByText("That isn't a claude.ai/code link.").waitFor();
+    // its ID is enough: it's kept as the link
+    await field("Claude session").fill("session_01TradersAbcd");
+    await dialog().getByText(/^The Claude Code session that works on it/).waitFor();
+    await dialog().getByRole("button", { name: "Runs on" }).click();
+    await win.getByRole("option", { name: "Main VPS" }).click();
+    await saveDialog();
+    await until("the server and the session", async () => {
+      const d = (await live("project")).find((r) => r.id === site.id).data;
+      return d.server_id === vps.id && d.claude_session === "https://claude.ai/code/session_01TradersAbcd";
+    });
+    await win.getByTestId("claude-session-link").waitFor();
+    if (process.env.E2E_SHOTS) {
+      await sleep(400);
+      await win.screenshot({ path: path.join(OUT, "project-place.png") });
+    }
+    await go("/work?tab=servers");
+    await win.getByTestId("server-runs").getByRole("button", { name: "Traders website" }).waitFor();
+    if (process.env.E2E_SHOTS) await win.screenshot({ path: path.join(OUT, "server-runs.png") });
+    await win.getByTestId("server-runs").getByRole("button", { name: "Traders website" }).click();
+    await until("the project's page", async () => (await win.evaluate(() => location.hash)) === `#/work/${site.id}`);
+  });
+
   await scenario("work: a domain about to expire is renewed for a year in one click, and Undo puts it back", async () => {
     await go("/work");
     const d = (await live("domain")).find((r) => r.data.name === "example.net");
@@ -1385,6 +1414,49 @@ async function scenario(name, fn, always = false) {
     await win.getByTestId("timeline").getByText("Everything").waitFor({ timeout: 30000 });
     if (workdir && fs.existsSync(path.join(workdir, "scratch.txt"))) throw new Error("the approved command didn't run");
     await win.getByTestId("timeline").locator("strong").filter({ hasText: "Everything" }).waitFor();
+  });
+
+  await scenario("assistant: merging a pull request shows what's in it and waits for you; only the yes merges it", async () => {
+    const log = path.join(workdir, "github.log");
+    const merged = () => (fs.existsSync(log) ? fs.readFileSync(log, "utf8") : "");
+    const ask = async (words) => {
+      await go("/assistant");
+      await win.getByTestId("chat-list").waitFor();
+      await win.keyboard.press("n");
+      await win.getByTestId("composer").fill(words);
+      await win.getByTestId("send").click();
+      await win.getByTestId("approve").waitFor({ timeout: 30000 });
+    };
+    // one with a failed check: the card says so, and no leaves it alone
+    await ask("Put pull request 8 live");
+    const card = win.getByTestId("merge-card");
+    await card.getByText("Round the cart total").waitFor();
+    await card.getByText("1 check failed: tests").waitFor();
+    if (process.env.E2E_SHOTS) {
+      await sleep(400);
+      await win.screenshot({ path: path.join(OUT, "merge-failed.png") });
+    }
+    await win.getByRole("button", { name: "No", exact: true }).click();
+    await win.getByRole("button", { name: "Say no" }).click();
+    await win.getByTestId("timeline").getByText("I left pull request 8 as it is.").waitFor({ timeout: 30000 });
+    // one that's ready: its title, where it goes, how much it changes
+    await ask("Put pull request 7 live");
+    await win.getByTestId("timeline").getByText("Looked at what runs where").waitFor();
+    await card.getByText("Add a contact page").waitFor();
+    await card.getByText("Both checks passed").waitFor();
+    await card.getByText(/feature\/contact/).waitFor();
+    await card.getByText("src/pages/contact.tsx").waitFor();
+    if (process.env.E2E_SHOTS) {
+      await sleep(400);
+      await win.screenshot({ path: path.join(OUT, "merge-ready.png") });
+    }
+    if (merged()) throw new Error(`merged before the yes: ${merged()}`);
+    await win.getByTestId("approve").click();
+    const box = dialog().getByLabel("Password");
+    await box.fill(PASSWORD);
+    await box.press("Enter");
+    await win.getByTestId("timeline").getByText("Pull request 7 is merged.").waitFor({ timeout: 30000 });
+    if (merged() !== `merged 7 ${"7".repeat(40)}\n`) throw new Error(`what was merged: ${merged() || "nothing"}`);
   });
 
   await scenario("assistant: saying no stops the step and the AI is told", async () => {

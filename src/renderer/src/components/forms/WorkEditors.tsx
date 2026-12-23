@@ -1,6 +1,6 @@
 // Work's editors, in the drawer: a project, a client, time or a payment on a project, a server, a
 // domain. The same fields as the phone's sheets.
-import { isoDate, minutesInWords, PROJECT_STATUSES, RENEW_REMIND, type ClientData, type DomainData, type ProjectData, type Rec, type ServerData, type WorkLogData } from "@myapp/core";
+import { isoDate, minutesInWords, parseClaudeSession, PROJECT_STATUSES, RENEW_REMIND, type ClientData, type DomainData, type ProjectData, type Rec, type ServerData, type WorkLogData } from "@myapp/core";
 import { toast } from "@/components/ui";
 import { useList, useRecords } from "@/store/records";
 import { useSettings } from "@/store/settings";
@@ -18,8 +18,19 @@ export const statusWord = (s: string) => STATUS_WORD[s] || s;
 const removed = (name: string, undo: () => void) => toast.undo(`${name} removed`, undo);
 const restoreOne = (rec: Rec) => () => useRecords.getState().restore(rec);
 
+// your servers to choose from: the ones running, and the one already chosen
+const serverOptions = (servers: Rec<"server">[], chosen?: string | null) => servers.filter((s) => !s.data.gone || s.id === chosen).map((s) => ({ id: s.id, name: s.data.name }));
+// a session's link however it was pasted (its ID will do); something else stays as typed, with a
+// hint under it
+export const claudeLink = (v: unknown): string | undefined => {
+  const s = String(v || "").trim();
+  const id = parseClaudeSession(s);
+  return id ? `https://claude.ai/code/${id}` : s || undefined;
+};
+
 export function ProjectForm({ rec, preset, close }: P) {
   const clients = useList("client");
+  const servers = useList("server");
   const currency = useSettings((s) => s.currency);
   const today = isoDate();
   const fields: FieldSpec[] = [
@@ -53,6 +64,15 @@ export function ProjectForm({ rec, preset, close }: P) {
     { key: "due", type: "day", label: "Due", placeholder: "No date", half: true },
     { key: "repo", type: "text", label: "Code", placeholder: "Repository, e.g. github.com/you/shop", mono: true, half: true },
     { key: "url", type: "text", label: "Live at", placeholder: "Website or app link", mono: true, half: true },
+    { key: "server_id", type: "pick", label: "Runs on", none: "Not said", options: serverOptions(servers, rec?.data.server_id), show: () => serverOptions(servers, rec?.data.server_id).length > 0 },
+    {
+      key: "claude_session",
+      type: "text",
+      label: "Claude session",
+      placeholder: "claude.ai/code link",
+      mono: true,
+      hint: (v) => (v.claude_session && !parseClaudeSession(String(v.claude_session)) ? "That isn't a claude.ai/code link." : "The Claude Code session that works on it: the assistant sends its work there."),
+    },
     { key: "notes", type: "text", label: "Notes", placeholder: "Optional", multiline: true },
   ];
   return (
@@ -61,7 +81,7 @@ export function ProjectForm({ rec, preset, close }: P) {
       initial={(rec?.data || { status: "active", start: today, rate_unit: "hour", ...preset }) as Values}
       close={close}
       onSave={(d) => {
-        const data = { ...d, rate_unit: d.rate ? d.rate_unit : undefined, currency: rec?.data.currency || currency } as ProjectData;
+        const data = { ...d, rate_unit: d.rate ? d.rate_unit : undefined, currency: rec?.data.currency || currency, claude_session: claudeLink(d.claude_session) } as ProjectData;
         if (rec) useRecords.getState().update<"project">(rec.id, data);
         else useRecords.getState().create("project", data);
         toast.success(rec ? "Project saved" : "Project added");
@@ -143,7 +163,7 @@ export function DomainForm({ rec, close }: P) {
     { key: "remind", type: "remind", label: "Remind me before it expires", days: RENEW_REMIND, show: (v) => !!v.expires_on && !v.auto_renew },
     { key: "cost", type: "number", label: `Cost a year (${currency})` },
     { key: "project_id", type: "pick", label: "For project", none: "None", half: true, options: projects.filter((p) => p.data.status !== "done" || p.id === rec?.data.project_id).map((p) => ({ id: p.id, name: p.data.name })) },
-    { key: "server_id", type: "pick", label: "Points at", none: "No server", half: true, options: servers.filter((s) => !s.data.gone || s.id === rec?.data.server_id).map((s) => ({ id: s.id, name: s.data.name })) },
+    { key: "server_id", type: "pick", label: "Points at", none: "No server", half: true, options: serverOptions(servers, rec?.data.server_id) },
     { key: "notes", type: "text", label: "Notes", placeholder: "DNS, email (optional)", multiline: true },
     ...(rec ? [{ key: "gone", type: "toggle", title: "Let it go", sub: "No longer yours: kept for the record, out of the way." } as FieldSpec] : []),
   ];

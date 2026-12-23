@@ -25,6 +25,7 @@ export * from "./attention";
 export * from "./profile";
 export * from "./memory";
 export * from "./plans";
+export * from "./places";
 export * from "./about";
 export * from "./brief";
 export * from "./knows";

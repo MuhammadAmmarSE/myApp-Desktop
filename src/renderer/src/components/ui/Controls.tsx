@@ -239,7 +239,8 @@ export function Select<T extends string | number | null>({
           onKeyDown={(e) => {
             if (e.key === "ArrowDown") setActive((a) => Math.min(shown.length - 1, a + 1));
             if (e.key === "ArrowUp") setActive((a) => Math.max(0, a - 1));
-            if (e.key === "Enter" && shown[active]) pick(shown[active]);
+            // with Ctrl or ⌘ it's the form's Save, not a choice
+            if (e.key === "Enter" && !e.ctrlKey && !e.metaKey && shown[active]) pick(shown[active]);
           }}
         >
           {shown.map((o, i) => (

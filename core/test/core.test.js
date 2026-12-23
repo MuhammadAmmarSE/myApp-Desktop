@@ -1924,7 +1924,7 @@ ok("a project's page: who it's for, weeks of time, what's owed, what it runs on;
   assert.deepStrictEqual([v.domains.map((d) => d.id), v.servers.map((s) => s.id)], [["dm1"], ["s1"]]);
   assert.deepStrictEqual(v.todos.map((x) => x.id), ["t1", "t2"]);
   assert.deepStrictEqual(v.memories.map((x) => x.id), ["k1"]);
-  assert.strictEqual(c.projectLine(v, "PKR", today), "Shop site: for Acme; active; due 30 Dec (in 7 days); 2 h this week, 4 h in all; Rs 10,000 still to be paid of Rs 15,000 (3 h billable at Rs 5,000 an hour); on shop.example (box-1) (id p1)");
+  assert.strictEqual(c.projectLine(v, "PKR", today), "Shop site: for Acme; active; due 30 Dec (in 7 days); 2 h this week, 4 h in all; Rs 10,000 still to be paid of Rs 15,000 (3 h billable at Rs 5,000 an hour); on shop.example, runs on box-1 (id p1)");
   assert.deepStrictEqual(c.clientSummary("c1", world, today, "PKR"), { projects: 3, going: 2, thisWeek: 120, owed: [{ amount: 10000, currency: "PKR" }, { amount: 300, currency: "USD" }] });
   assert.strictEqual(c.projectView("nope", world, today), null);
 });
@@ -2075,6 +2075,71 @@ ok("a project's page: who it's for, weeks of time, what's owed, what it runs on;
     const karachi = (ms) => ({ date: new Date(ms + 5 * 3600000).toISOString().slice(0, 10), time: new Date(ms + 5 * 3600000).toISOString().slice(11, 16) });
     assert.ok(/Tomorrow · 8:30\s?am/i.test(c.captureRecordLines(shown, { currency: "PKR", today, now: t0 + 1000, local: karachi })[0]), c.captureRecordLines(shown, { currency: "PKR", today, now: t0 + 1000, local: karachi })[0]);
     assert.deepStrictEqual(c.captureRecords(recs.concat(rec("mem_far0001", "memory", { text: "Old" }, 1)), "x", { now: t0 + 1000, include: ["mem_far0001"] })[0].id, "mem_far0001", "what a proposal is about is always there");
+  });
+}
+
+{
+  const today = "2026-12-23";
+  const rec = (id, kind, data) => ({ id, kind, data, created_at: 1, updated_at: 1, deleted: 0 });
+
+  ok("places: a repository, an address and a host are read however they're written", () => {
+    for (const x of ["o/site", "github.com/o/site", "https://github.com/o/site.git", "https://www.github.com/o/site/tree/main?x=1", "git@github.com:o/site.git", "ssh://git@github.com/o/site"]) assert.strictEqual(c.repoName(x), "o/site", x);
+    assert.strictEqual(c.repoName("https://token:x@github.com/o/site"), "o/site", "a token in it is left out");
+    assert.strictEqual(c.repoName("https://gitlab.com/o/site"), "gitlab.com/o/site");
+    for (const x of ["", null, "on my laptop", "site", "github.com/o"]) assert.strictEqual(c.repoName(x), "", String(x));
+    assert.deepStrictEqual([c.repoLink("o/site"), c.repoLink("gitlab.com/o/site"), c.repoLink("a folder")], ["https://github.com/o/site", "https://gitlab.com/o/site", ""]);
+    assert.deepStrictEqual(["https://Shop.example.com/x?y", "shop.example.com:8080", "http://localhost:3000", "an app", ""].map(c.hostOf), ["shop.example.com", "shop.example.com", "localhost", "", ""]);
+  });
+
+  ok("places: a project's code, address, domains, server and Claude session; a guess says it's one", () => {
+    const world = {
+      domain: [
+        rec("d1", "domain", { name: "example.com", server_id: "s1" }),
+        rec("d2", "domain", { name: "shop.pk", project_id: "p1", server_id: "s2" }),
+        rec("d3", "domain", { name: "old.pk", project_id: "p1", gone: true }),
+        rec("d4", "domain", { name: "other.com" }),
+      ],
+      server: [rec("s1", "server", { name: "Hub" }), rec("s2", "server", { name: "Shop box" }), rec("s3", "server", { name: "Gone", gone: true })],
+      sessions: [
+        { session_id: "session_01SiteAbcd", name: "website", note: "the o/site repo." },
+        { session_id: "session_01ShopAbcd", name: "shop", note: "" },
+        { session_id: "session_01AppAbcd", name: "app one", note: "o/site-two" },
+      ],
+    };
+    const p = (data) => c.projectPlace(rec("p1", "project", Object.assign({ name: "Shop", status: "active" }, data)), world);
+    const a = p({ repo: "https://github.com/o/site", url: "https://store.example.com/" });
+    assert.deepStrictEqual([a.repo, a.live, a.domains.map((d) => d.id), a.servers.map((s) => s.id)], ["o/site", "store.example.com", ["d2", "d1"], ["s2"]], "a subdomain is on its domain, but not on its server");
+    assert.deepStrictEqual(a.session, { name: "website", url: "https://claude.ai/code/session_01SiteAbcd", guess: true }, "the session whose note names the repo, not the one that only starts like it");
+    assert.strictEqual(c.placeWords(a), "code o/site, live at store.example.com, on shop.pk, example.com, runs on Shop box, Claude session “website” (by its name)");
+    const b = p({ url: "www.example.com", server_id: "s3", claude_session: "https://claude.ai/code/session_01AppAbcd?x=1" });
+    assert.deepStrictEqual([b.servers.map((s) => s.id).sort(), b.session], [["s1", "s2"], { name: "app one", url: "https://claude.ai/code/session_01AppAbcd", guess: false }], "the domain it's live at says its server; one that's gone is left out");
+    assert.deepStrictEqual(p({}).session, { name: "shop", url: "https://claude.ai/code/session_01ShopAbcd", guess: true });
+    assert.strictEqual(p({ claude_session: "session_01Unsaved" }).session.name, "");
+    assert.strictEqual(c.placeWords(p({ claude_session: "session_01Unsaved" })), "on shop.pk, runs on Shop box, Claude session linked");
+    assert.deepStrictEqual(c.placeGaps(p({ repo: "o/site" })), ["the address it's live at"]);
+    world.sessions.push({ session_id: "session_01Shop2", name: "shop admin" });
+    assert.strictEqual(p({}).session, null, "two it could be: neither");
+    const projects = [rec("p1", "project", { name: "Shop", status: "active" }), rec("p2", "project", { name: "Hub", status: "active", server_id: "s1" })];
+    const on = c.onServer("s1", Object.assign({ project: projects }, world));
+    assert.deepStrictEqual([on.projects.map((x) => x.id), on.domains.map((x) => x.id)], [["p2"], ["d1"]]);
+    assert.strictEqual(c.projectView("p2", { project: projects, server: world.server, domain: world.domain }, today).servers[0].id, "s1");
+  });
+
+  ok("a merge's question: what's in the pull request and how its checks went, in words", () => {
+    const pr = (o) => ({ pull_request: Object.assign({ repo: "o/site", number: 7, title: "Add a contact page", url: "https://github.com/o/site/pull/7", from: "claude/contact", into: "main", commits: 3, files: 10, additions: 41, deletions: 6, changed: [{ file: "a.ts", added: 40, removed: 0 }], checks: { passed: 2, failed: 0, running: 0, failing: [] }, commit: "7777777" }, o) });
+    const card = c.pullRequestCard(pr());
+    assert.deepStrictEqual([card.where, card.size, card.files, card.more, card.commit], ["o/site · claude/contact → main", "3 commits, 10 files, +41 −6", [{ file: "a.ts", change: "+40 −0" }], 9, "7777777"]);
+    const checks = (k) => Object.values(c.pullRequestCard(pr({ checks: k })).checks);
+    assert.deepStrictEqual(checks({ passed: 2, failed: 0, running: 0 }), ["Both checks passed", "success"]);
+    assert.deepStrictEqual(checks({ passed: 5, failed: 0, running: 0 }), ["All 5 checks passed", "success"]);
+    assert.deepStrictEqual(checks({ passed: 1, failed: 1, running: 1, failing: ["e2e"] }), ["1 check failed: e2e; 1 still running", "danger"]);
+    assert.deepStrictEqual(checks({ passed: 1, failed: 0, running: 2 }), ["2 checks still running, 1 passed", "warn"]);
+    assert.deepStrictEqual(checks({ passed: 0, failed: 0, running: 0 }), ["No checks ran on it", "muted"]);
+    assert.deepStrictEqual(checks(null), ["Its checks couldn't be read", "warn"]);
+    assert.strictEqual(c.pullRequestCard(pr({ url: "javascript:x" })).url, "");
+    assert.strictEqual(c.pullRequestCard({ command: "ls" }), null);
+    const step = (status) => c.describeStep({ tool: "github", status, args: { method: "PUT", path: "/repos/o/site/pulls/7/merge" } });
+    assert.deepStrictEqual([step("running").title, step("ok").title, step("ok").code], ["Merge a pull request", "Merged a pull request", "o/site #7"]);
   });
 }
 

@@ -130,6 +130,21 @@ export function Popover({
   }, [anchor]);
 
   useEscape(onClose, open);
+  // closing hands the keyboard back to what opened it at once: while it fades it's still on the
+  // page, and a key pressed then (Ctrl/⌘ Enter to save) would choose from it again
+  const opener = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (anchor instanceof HTMLElement) opener.current = anchor;
+  }, [anchor]);
+  useLayoutEffect(() => {
+    if (!open) return;
+    return () => {
+      const at = document.activeElement;
+      if (!(at instanceof HTMLElement) || !box.current?.contains(at)) return;
+      at.blur();
+      opener.current?.focus({ preventScroll: true });
+    };
+  }, [open]);
   useLayoutEffect(() => {
     if (!open) return setPos(null);
     const update = () => {

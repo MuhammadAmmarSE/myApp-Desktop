@@ -168,7 +168,8 @@ main process (Node)                       screens (Chromium, sandboxed)
   the server, and the assistant answers. When Claude asks something, the server gates any send to
   that session (it is waiting on a question), so the assistant's drafted answer arrives as an
   ordinary approval: the corner card and the notification, and in the chat `AskBox`
-  (`components/assistant/Steps.tsx`) shows Claude's question and "Your answer, if you approve"
+  (`components/assistant/Steps.tsx`; for a merge it shows the pull request, `MergeCard` from core's
+  `pullRequestCard`) shows Claude's question and "Your answer, if you approve"
   (`detail.claude_question` / `claude_message`), with Why. Approve needs Touch ID or your password,
   as always; No asks "What should Claude be told instead?", which the assistant drafts as a new
   answer. An answer Claude moved on from shows "Not sent: Claude moved on before you answered"
@@ -200,7 +201,9 @@ main process (Node)                       screens (Chromium, sandboxed)
   nudges and notifications about someone (or their birthday) go there. Adding from the card starts
   with them: `edit("fund", null, { from })`, `edit("owed", null, { type, who })`,
   `edit("memory", null, { about, name })`. The palette puts the group of the best match first, so
-  Enter on someone's name opens them.
+  Enter on someone's name opens them. A project's form has the server it runs on and its Claude
+  session (kept as the claude.ai/code link, an ID will do); its page links to the session and the
+  code (core's `repoLink`), and a server's card in Work has the projects on it (core's `onServer`).
 
 - **Monthly bills** (`components/money/Bills.tsx`, core's `bills.ts`): entries marked "every month"
   stand for the bills. The card is first in Money's right column once there are any (Today and nudges
@@ -332,7 +335,9 @@ list, Enter to open, Space or X to tick, Delete to remove (with Undo), Ctrl/Shif
 several. Calendar: T today, M/W/D/A views, ←/→. Money: ←/→ months, T this month. Work: T logs
 time, S starts or stops the chosen project's timer (on a project's page: T, P got paid, E edit, S
 timer, Esc back). Interests: R goes over the words that are due (Space shows the meaning, → knew
-it, ← didn't). Editors save with Ctrl/⌘ Enter.
+it, ← didn't). Editors save with Ctrl/⌘ Enter. A list or menu that closes hands the keyboard back
+to what opened it at once (`Popover` in `components/ui/Overlay.tsx`): it stays on the page while it
+fades, and a key pressed then would choose from it again.
 
 ## Editors
 
@@ -500,6 +505,7 @@ this computer's settings.
 
 `npm test` (unit), `npm run e2e` (real Electron against the real server on a test database, with
 a fake microphone that "says" something: test/e2e/speech.js writes it, and the ElevenLabs stand-in
-writes it down as "Read me something short") and
+writes it down as "Read me something short"; GitHub is the backend's stand-in,
+`test/fixtures/github.js`) and
 `npm run perf` (how hard the app works); see the README. The e2e scenarios check the server's database after each step, so a pass means
 the change was made, kept and synced.

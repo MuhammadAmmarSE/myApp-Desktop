@@ -11,6 +11,7 @@ import { fundStanding, fundSummary, type FundSummary } from "./funds";
 import type { DateData, PersonData, Rec, Relation } from "./kinds";
 import { memoryExpired } from "./memory";
 import { nudgeText } from "./nudges";
+import { placeWords, projectPlace, type ProjectPlace, type SavedSession } from "./places";
 import { owedLine, owedSummary, type OwedSummary } from "./owed";
 import { daysWord, minutesInWords, projectOwed, projectStats, weekStart } from "./work";
 
@@ -200,6 +201,7 @@ export interface ProjectWorld {
   server?: Rec<"server">[];
   todo?: Rec<"todo">[];
   memory?: Rec<"memory">[];
+  sessions?: SavedSession[]; // the owner's saved Claude sessions, where they're known
 }
 
 export interface ProjectView {
@@ -210,7 +212,8 @@ export interface ProjectView {
   owed: ReturnType<typeof projectOwed>;
   weeks: WeekHours[];
   domains: Rec<"domain">[];
-  servers: Rec<"server">[]; // the ones its domains point at
+  servers: Rec<"server">[]; // the one it says, and the ones its domains point at
+  place: ProjectPlace; // its code, where it's live, its domains, server and Claude session
   todos: Rec<"todo">[]; // open to-dos naming it, or tagged with it
   memories: Rec<"memory">[];
 }
@@ -241,8 +244,7 @@ export function projectView(id: string, world: ProjectWorld, today: string): Pro
   const logs = live(world.work_log)
     .filter((l) => l.data.project_id === id)
     .sort((a, b) => b.data.date.localeCompare(a.data.date) || b.created_at - a.created_at);
-  const domains = live(world.domain).filter((d) => d.data.project_id === id && !d.data.gone);
-  const on = new Set(domains.map((d) => d.data.server_id).filter(Boolean));
+  const place = projectPlace(project, world);
   const name = nudgeText(project.data.name);
   const tag = name.replace(/ /g, "");
   const named = (text: string) => name.length >= 3 && says(text, name);
@@ -253,8 +255,9 @@ export function projectView(id: string, world: ProjectWorld, today: string): Pro
     stats: projectStats(logs, id, today),
     owed: projectOwed(project.data, logs, id),
     weeks: weeklyMinutes(logs, today),
-    domains,
-    servers: live(world.server).filter((s) => on.has(s.id) && !s.data.gone),
+    domains: place.domains,
+    servers: place.servers,
+    place,
     todos: live(world.todo)
       .filter((t) => !t.data.done && (named(`${t.data.title} ${t.data.notes || ""}`) || (tag.length >= 3 && (t.data.tags || []).some((x) => nudgeText(x).replace(/ /g, "") === tag))))
       .sort(sortTodos),
@@ -274,7 +277,7 @@ export function projectLine(v: ProjectView, currency: string, today: string): st
     p.due && p.status !== "done" ? `due ${shortDate(p.due, today)} (${daysWord(daysBetween(today, p.due))})` : "",
     v.stats.minutes ? `${minutesInWords(v.stats.thisWeek)} this week, ${minutesInWords(v.stats.minutes)} in all` : "no time logged",
     v.owed ? (v.owed.owed > 0 ? `${moneyWord(v.owed.owed, cur)} still to be paid of ${moneyWord(v.owed.worth, cur)}${p.rate_unit === "fixed" ? "" : ` (${minutesInWords(v.stats.billable)} billable at ${moneyWord(p.rate || 0, cur)} an hour)`}` : v.owed.worth > 0 ? "paid in full" : "") : v.stats.paid ? `${moneyWord(v.stats.paid, cur)} paid` : "",
-    v.domains.length ? `on ${v.domains.map((d) => d.data.name).join(", ")}${v.servers.length ? ` (${v.servers.map((s) => s.data.name).join(", ")})` : ""}` : "",
+    placeWords(v.place),
   ];
   return `${p.name}: ${bits.filter(Boolean).join("; ")} (id ${v.project.id})`;
 }

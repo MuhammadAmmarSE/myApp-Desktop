@@ -24,6 +24,7 @@ const port = Number(args.find((a) => /^\d+$/.test(a)) || process.env.PORT || 410
 const seed = args.includes("--seed") || process.env.REDLINE_E2E_SEED === "1";
 const keep = args.includes("--keep");
 const work = fs.mkdtempSync(path.join(os.tmpdir(), "redline-e2e-"));
+const github = require(path.join(backend, "test", "fixtures", "github.js"));
 Object.assign(process.env, {
   REDLINE_DB_HOST: process.env.TEST_DB_HOST || "127.0.0.1",
   REDLINE_DB_USER: process.env.TEST_DB_USER || "redline",
@@ -47,6 +48,10 @@ Object.assign(process.env, {
   FAKE_CLAUDE_PLAN: path.join(work, "claude-plan.json"),
   // where Claude reports back to (on a real server, its public https address)
   REDLINE_PUBLIC_URL: `http://127.0.0.1:${port}`,
+  // GitHub: the backend's stand-in (o/shop with pull requests 7 and 8; merges go to github.log)
+  GITHUB_TOKEN: github.TOKEN,
+  // no websites are set up on this machine
+  REDLINE_NGINX_DIR: path.join(work, "nginx"),
 });
 
 fs.writeFileSync(
@@ -113,6 +118,14 @@ function operatorTurn(body) {
     if (/May I delete the old branch/.test(note)) return { tool_calls: [call("claude_send", { session: "shop", message: "Yes, delete feature/cart." })] };
     if (/“shop” finished/.test(note)) return { content: "Claude kept feature/cart and opened pull request 12." };
     return { content: "Sent it to your shop session; it will report back here." };
+  }
+  // "put pull request 7 live": looks at what runs where, then asks to merge it (the card shows what's
+  // in it); told no, it leaves it
+  const pr = /pull request (\d+) live/i.exec(text);
+  if (pr) {
+    if (steps === 0) return { tool_calls: [call("project_map", {})] };
+    if (steps === 1) return { tool_calls: [call("github", { method: "PUT", path: `/repos/o/shop/pulls/${pr[1]}/merge`, body: { merge_method: "squash" }, why: "you asked for it to go live" })] };
+    return { content: /"merged":\s*true/.test(result) ? `Pull request ${pr[1]} is merged.` : `I left pull request ${pr[1]} as it is.` };
   }
   // your records: looks up "my brother", then proposes his shoe size and a to-do to save
   if (/brother/i.test(text)) {
@@ -292,6 +305,9 @@ const eleven = http.createServer((req, res) => {
   process.env.DEEPSEEK_BASE_URL = `http://127.0.0.1:${standIn.address().port}`;
   await new Promise((r) => eleven.listen(0, "127.0.0.1", r));
   process.env.ELEVENLABS_BASE_URL = `http://127.0.0.1:${eleven.address().port}`;
+  const gh = github.createGithub({ log: path.join(work, "github.log") });
+  await new Promise((r) => gh.listen(0, "127.0.0.1", r));
+  process.env.GITHUB_API_URL = `http://127.0.0.1:${gh.address().port}`;
   const req = (m) => require(path.join(backend, "src", m));
   const db = req("db");
   const { hashPassword } = req("auth");

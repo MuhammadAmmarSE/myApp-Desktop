@@ -32,7 +32,7 @@ import {
   Wallet,
   type LucideIcon,
 } from "lucide-react";
-import { addMonths, clientSummary, isoDate, minutesInWords, projectOwed, projectStats, renewal, renewalsDue, workSummary, daysWord, type Rec } from "@myapp/core";
+import { addMonths, clientSummary, isoDate, minutesInWords, onServer, projectOwed, projectStats, renewal, renewalsDue, workSummary, daysWord, type Rec } from "@myapp/core";
 import { Button, Card, CardTitle, Chip, Empty, Input, Menu, Segmented, Stat, Tag, toast, useContextMenu } from "@/components/ui";
 import { ColumnChart, Legend } from "@/components/charts";
 import { BulkBar } from "@/components/BulkBar";
@@ -433,7 +433,7 @@ export default function Work() {
     <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3" data-testid="server-grid">
       {shownServers.map((s, i) => {
         const r = renewal(s.data.renews_on, today, 7);
-        const pointing = domains.filter((d) => d.data.server_id === s.id && !d.data.gone);
+        const { projects: on, domains: pointing } = onServer(s.id, { project: projects, domain: domains, server: servers });
         return (
           <motion.div
             {...rise(i)}
@@ -469,6 +469,16 @@ export default function Work() {
                 <span className="min-w-0 flex-1 truncate">{sshOf(s)}</span>
                 <Copy size={12} className="shrink-0 opacity-0 group-hover:opacity-100" />
               </button>
+            )}
+            {on.length > 0 && !s.data.gone && (
+              <div className="flex flex-wrap gap-1.5" data-testid="server-runs">
+                {on.map((p) => (
+                  <button key={p.id} type="button" onClick={(e) => (e.stopPropagation(), navigate(`/work/${p.id}`))} className="flex max-w-full items-center gap-1.5 rounded-full bg-surface2 px-2.5 py-1 text-[11.5px] text-text2 hairline hover:text-accent-text">
+                    <Briefcase size={11} className="shrink-0 text-text3" />
+                    <span className="truncate">{p.data.name}</span>
+                  </button>
+                ))}
+              </div>
             )}
             <div className="flex flex-wrap items-center gap-1.5 text-[11.5px] text-text3">
               {r.state !== "none" && <span className={clsx(r.state === "past" && "text-danger", r.state === "soon" && "text-warn")}>Bill {daysWord(r.days!)}</span>}

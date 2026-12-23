@@ -5,14 +5,14 @@
 import { useState } from "react";
 import { motion } from "motion/react";
 import clsx from "clsx";
-import { Bot, Check, ChevronDown, ChevronUp, Copy, ExternalLink, FileText, Fingerprint, GitBranch, Globe, KeyRound, Pause, SquareTerminal, X, type LucideIcon } from "lucide-react";
-import { claudeLinkIn, describeStep, type AskItem, type ClaudeSession, type Step } from "@myapp/core";
+import { Bot, Check, ChevronDown, ChevronUp, Copy, ExternalLink, FileText, Fingerprint, GitBranch, GitMerge, Globe, KeyRound, Network, Pause, SquareTerminal, X, type LucideIcon } from "lucide-react";
+import { claudeLinkIn, describeStep, pullRequestCard, type AskItem, type ClaudeSession, type PullRequestCard, type Step } from "@myapp/core";
 import { Button, Input, Spin, Tag, toast } from "@/components/ui";
 import { useOperator } from "@/store/operator";
 import { confirmIdentity } from "@/lib/identity";
 import { bridge } from "@/lib/bridge";
 
-const ICONS: Record<string, LucideIcon> = { run_command: SquareTerminal, read_file: FileText, write_file: FileText, github: GitBranch, set_repo_secret: KeyRound, dns: Globe, claude_task: Bot, claude_sessions: Bot, claude_save_session: Bot, claude_send: Bot };
+const ICONS: Record<string, LucideIcon> = { run_command: SquareTerminal, read_file: FileText, write_file: FileText, github: GitBranch, set_repo_secret: KeyRound, dns: Globe, project_map: Network, claude_task: Bot, claude_sessions: Bot, claude_save_session: Bot, claude_send: Bot };
 
 export function Code({ text, lines = 8, diff }: { text: string; lines?: number; diff?: boolean }) {
   const [open, setOpen] = useState(false);
@@ -74,6 +74,47 @@ function ClaudeExchange({ session, question, answer }: { session: string; questi
   );
 }
 
+// The pull request a merge is about: what's in it, how much it changes, how its checks went. Only
+// the commit shown here is merged.
+const CHECK_TONE = { success: "text-success", warn: "text-warn", danger: "text-danger", muted: "text-text2" };
+function MergeCard({ pr }: { pr: PullRequestCard }) {
+  const Mark = pr.checks.tone === "success" ? Check : pr.checks.tone === "danger" ? X : Pause;
+  return (
+    <div className="flex flex-col gap-2 rounded-[10px] bg-surface p-3 hairline" data-testid="merge-card">
+      <div className="flex gap-2">
+        <GitMerge size={16} className="mt-0.5 shrink-0 text-accent-text" />
+        <div className="min-w-0 flex-1">
+          <div className="text-[14px] font-semibold [overflow-wrap:anywhere]">
+            {pr.title} <span className="font-normal text-text3">#{pr.number}</span>
+          </div>
+          <div className="text-[12px] text-text2 [overflow-wrap:anywhere]">{pr.where}</div>
+        </div>
+      </div>
+      <div className={clsx("flex items-center gap-2 text-[13px] font-semibold", CHECK_TONE[pr.checks.tone])}>
+        <Mark size={15} className="shrink-0" />
+        {pr.checks.text}
+      </div>
+      <div className="flex flex-col gap-0.5">
+        <span className="text-[12px] text-text3">{pr.size}</span>
+        {pr.files.map((f) => (
+          <div key={f.file} className="flex gap-3 font-mono text-[12px]">
+            <span className="min-w-0 flex-1 truncate text-text2" title={f.file}>
+              {f.file}
+            </span>
+            <span className="shrink-0 text-text3 tnum">{f.change}</span>
+          </div>
+        ))}
+        {pr.more > 0 && <span className="text-[12px] text-text3">{`and ${pr.more} more file${pr.more === 1 ? "" : "s"}`}</span>}
+      </div>
+      {pr.url && (
+        <button type="button" onClick={() => void bridge.app.openExternal(pr.url)} className="flex items-center gap-1.5 self-start text-[12.5px] font-semibold text-accent-text hover:underline">
+          <ExternalLink size={13} /> Open it on GitHub
+        </button>
+      )}
+    </div>
+  );
+}
+
 export function AskBox({ ask }: { ask: AskItem }) {
   const decide = useOperator((s) => s.decide);
   const [busy, setBusy] = useState<"" | "approve" | "deny">("");
@@ -84,6 +125,7 @@ export function AskBox({ ask }: { ask: AskItem }) {
   const pending = ask.state === "pending";
   // an answer the assistant drafted to a question one of your Claude sessions asked
   const claude = typeof d.claude_question === "string" && typeof d.claude_message === "string";
+  const merge = pullRequestCard(d);
 
   const approve = async () => {
     if (busy) return;
@@ -121,7 +163,7 @@ export function AskBox({ ask }: { ask: AskItem }) {
       </div>
       {pending && (
         <>
-          {claude ? <ClaudeExchange session={String(d.claude_session || "")} question={d.claude_question} answer={d.claude_message} /> : <div className="text-[14px] font-semibold">{ask.summary}</div>}
+          {claude ? <ClaudeExchange session={String(d.claude_session || "")} question={d.claude_question} answer={d.claude_message} /> : merge ? <MergeCard pr={merge} /> : <div className="text-[14px] font-semibold">{ask.summary}</div>}
           {reasons.length > 0 && !claude && (
             <div className="flex flex-wrap gap-1.5">
               {reasons.map((r) => (
