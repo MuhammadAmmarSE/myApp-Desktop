@@ -16,7 +16,7 @@ import { useRecords } from "@/store/records";
 import { useSettings } from "@/store/settings";
 import { edit } from "@/store/ui";
 import { useProjectView } from "@/lib/about";
-import { elapsed, minutesShort, removeProject, removeWorkLog, startTimer, stopTimer, weekColumns } from "@/lib/work";
+import { elapsed, minutesShort, removeProject, removeWorkLog, startTimer, stopAndLog, weekColumns } from "@/lib/work";
 import { usePageKeys } from "@/lib/keys";
 import { navigate } from "@/lib/router";
 import { bridge } from "@/lib/bridge";
@@ -75,7 +75,7 @@ export default function WorkProject({ params }: { params: Record<string, string>
   const copy = (what: string, value: string) => (bridge.clipboard.write(value), toast(`${what} copied`));
 
   function timer(r: Rec<"project">) {
-    if (typeof r.data.timer_from === "number") edit("work_log", null, { type: "time", project_id: r.id, minutes: stopTimer(r) });
+    if (typeof r.data.timer_from === "number") stopAndLog(r.id);
     else startTimer(r);
   }
   const setStatus = (status: string) => {

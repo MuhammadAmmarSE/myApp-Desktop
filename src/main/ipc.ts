@@ -14,7 +14,8 @@ import { applyStartAtLogin } from "./startup";
 import { recordKeys, registerQuickShortcut, registerTalkShortcut } from "./shortcuts";
 import { buildMenu } from "./menu";
 import { broadcast, command, hideQuick, mainWindow, openQuick, quickWindow, setQuitting, winState } from "./windows";
-import { buildTrayMenu } from "./tray";
+import { buildTrayMenu, setTrayTimers } from "./tray";
+import { cleanTimers } from "./timers";
 
 let quickContext: QuickContext | null = null;
 // signed out: Quick capture has nothing to save to until someone signs in again
@@ -353,6 +354,10 @@ export function registerIpc() {
     if (cmd && typeof cmd === "object" && typeof (cmd as any).type === "string") command(cmd);
   });
 
+  // the work timers running now, for the tray: only the main window has the records
+  ipcMain.on(CH.timers, (e, list: unknown) => {
+    if (winOf(e) === mainWindow) setTrayTimers(cleanTimers(list));
+  });
   ipcMain.on(CH.badge, (_e, n: number) => {
     const count = Math.max(0, Math.min(999, Math.round(Number(n) || 0)));
     try {

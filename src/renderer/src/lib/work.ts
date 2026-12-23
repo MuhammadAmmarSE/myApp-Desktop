@@ -2,8 +2,11 @@
 // Money (Freelance), linked by money_id like My car's log: changing it changes the income, taking
 // it out of Money or removing it removes that too, and Undo brings both back. Removing a project
 // takes its log with it. (The phone's lib/work.ts does the same.)
-import { addMonths, daysWord, isoDate, renewalsDue, weeklyMinutes, type MoneyData, type Rec, type WeekHours, type WorkLogData } from "@myapp/core";
+import { addMonths, daysWord, isoDate, minutesInWords, renewalsDue, weeklyMinutes, type MoneyData, type Rec, type WeekHours, type WorkLogData } from "@myapp/core";
 export { minutesShort } from "@myapp/core";
+import type { RunningTimer } from "@shared/ipc";
+import { edit, useUI } from "@/store/ui";
+import { toast } from "@/components/ui/Toast";
 import { useRecords } from "@/store/records";
 import { useSettings } from "@/store/settings";
 import { MONTHS_SHORT } from "./format";
@@ -114,6 +117,34 @@ export function stopTimer(p: Rec<"project">, at = Date.now()): number {
   useRecords.getState().update<"project">(p.id, { timer_from: null });
   return timerMinutes(from, at);
 }
+// the timers running now, the one started last first (the title bar, the tray)
+export const runningTimers = (projects: Rec<"project">[]): RunningTimer[] =>
+  projects
+    .filter((p) => !p.deleted && typeof p.data.timer_from === "number" && p.data.timer_from > 0)
+    .sort((a, b) => b.data.timer_from! - a.data.timer_from!)
+    .map((p) => ({ id: p.id, name: p.data.name, from: p.data.timer_from! }));
+
+// Stop the timer and open "Log time" with its minutes. Closing that form without saving would lose
+// the time, so then it says so and offers to let the timer run on from when it was started.
+export function stopAndLog(id: string) {
+  const p = live(id) as Rec<"project"> | undefined;
+  const from = p?.data.timer_from;
+  if (!p || typeof from !== "number") return void toast("That timer isn't running any more");
+  const minutes = stopTimer(p);
+  const had = new Set(useRecords.getState().lists.work_log.map((l) => l.id));
+  edit("work_log", null, { type: "time", project_id: p.id, minutes });
+  const form = useUI.getState().editing;
+  const off = useUI.subscribe((s) => {
+    if (s.editing === form) return;
+    off();
+    if (useRecords.getState().lists.work_log.some((l) => !had.has(l.id) && l.data.type === "time")) return;
+    toast(`${minutesInWords(minutes)} on ${p.data.name} not logged`, {
+      ms: 12000,
+      action: { label: "Keep the timer going", run: () => live(id) && useRecords.getState().update<"project">(id, { timer_from: from }) },
+    });
+  });
+}
+
 // "00:42:07" for a running timer
 export const elapsed = (from: number, at: number) => {
   const s = Math.max(0, Math.floor((at - from) / 1000));

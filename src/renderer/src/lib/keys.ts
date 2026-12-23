@@ -1,6 +1,6 @@
 // Keyboard shortcuts for the whole app. Mod is Ctrl (⌘ on a Mac). Shortcuts don't fire while you
 // type in a field, except the ones with Mod, which work everywhere.
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { navigate } from "./router";
 import { bridge, isMac } from "./bridge";
 import { layerOpen } from "./layers";
@@ -34,9 +34,11 @@ export const SHORTCUTS = (): Shortcut[] => [
   { keys: "N", what: "Add one here (the page's main thing)", group: "On a page" },
   { keys: "↑ ↓ / J K", what: "Move through a list", group: "On a page" },
   { keys: "Enter", what: "Open the chosen one", group: "On a page" },
+  { keys: `${M()} click · ⇧ click`, what: "Choose several: one more, or all between", group: "On a page" },
+  { keys: `${M()} A`, what: "Choose every row", group: "On a page" },
   { keys: "Space / X", what: "Tick the chosen to-do or item", group: "On a page" },
   { keys: "E", what: "Edit the chosen one", group: "On a page" },
-  { keys: "Delete", what: "Delete the chosen one (with Undo)", group: "On a page" },
+  { keys: "Delete", what: "Delete what's chosen (with Undo)", group: "On a page" },
   { keys: "T / M / W", what: "Calendar: today, month, week", group: "On a page" },
   { keys: "← / →", what: "Calendar and Money: previous / next", group: "On a page" },
   { keys: "T / S", what: "Work: log time, start or stop the chosen project's timer", group: "On a page" },
@@ -129,6 +131,21 @@ export function useGlobalKeys() {
       window.removeEventListener("mouseup", onMouse);
     };
   }, []);
+}
+
+// one key with Ctrl (⌘ on a Mac) that a page takes for itself, on the same terms as usePageKeys
+export function useModKey(key: string, handler: () => boolean | void) {
+  const run = useRef(handler);
+  run.current = handler;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(isMac() ? e.metaKey : e.ctrlKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== key) return;
+      if (typing(e.target) || layerOpen() || useUI.getState().palette || useUI.getState().editing) return;
+      if (run.current() === true) e.preventDefault();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [key]);
 }
 
 // a page's own keys (not while typing, not with something open on top)

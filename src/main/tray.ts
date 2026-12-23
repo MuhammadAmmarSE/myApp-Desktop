@@ -2,14 +2,16 @@
 // opens the window; the menu has Quick capture, the common "new" actions and the switches.
 import path from "path";
 import { app, Menu, nativeImage, Tray } from "electron";
-import type { Alert } from "@shared/ipc";
+import type { Alert, RunningTimer } from "@shared/ipc";
 import { getPrefs, setPrefs } from "./prefs";
 import { applyStartAtLogin } from "./startup";
 import { command, openQuick, setQuitting, showMain, toggleMain } from "./windows";
 import { resource } from "./resources";
+import { menuText, timerLine } from "./timers";
 
 let tray: Tray | null = null;
 let next: Alert | null = null;
+let timers: RunningTimer[] = [];
 
 const time = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 const day = (ms: number) => {
@@ -41,7 +43,12 @@ export function buildTrayMenu() {
     { label: p.quickShortcut ? `Quick capture\t${accel(p.quickShortcut)}` : "Quick capture", click: openQuick },
     { label: p.talkShortcut ? `Talk to the assistant\t${accel(p.talkShortcut)}` : "Talk to the assistant", click: () => command({ type: "talk" }) },
     { type: "separator" },
-    { label: next ? `Next: ${next.title} · ${day(next.at)} ${time(next.at)}` : "Nothing coming up", enabled: !!next, click: () => next && command({ type: "navigate", to: next.url }) },
+    ...timers.flatMap((t): Electron.MenuItemConstructorOptions[] => [
+      { label: menuText(timerLine(t)), click: () => command({ type: "navigate", to: `/work/${t.id}` }) },
+      { label: timers.length > 1 ? menuText(`Stop ${t.name} and log the time`) : "Stop and log the time", click: () => command({ type: "timer-stop", id: t.id }) },
+      { type: "separator" },
+    ]),
+    { label: next ? menuText(`Next: ${next.title} · ${day(next.at)} ${time(next.at)}`) : "Nothing coming up", enabled: !!next, click: () => next && command({ type: "navigate", to: next.url }) },
     { type: "separator" },
     { label: "New to-do", click: () => command({ type: "new", what: "todo" }) },
     { label: "New note", click: () => command({ type: "new", what: "note" }) },
@@ -78,7 +85,10 @@ export function buildTrayMenu() {
     },
   ]);
   tray.setContextMenu(menu);
-  tray.setToolTip(next ? `Redline · next: ${next.title}, ${day(next.at)} ${time(next.at)}` : "Redline");
+  // the e2e scenarios read the tray's menu and click it (it can't be reached from outside)
+  if (process.env.REDLINE_E2E) (globalThis as any).__redlineTray = menu;
+  // Windows shows 127 characters at most
+  tray.setToolTip(["Redline", timers[0] ? timerLine(timers[0]) : "", next ? `next: ${next.title}, ${day(next.at)} ${time(next.at)}` : ""].filter(Boolean).join(" · ").slice(0, 127));
 }
 
 export function createTray() {
@@ -92,6 +102,12 @@ export function createTray() {
 
 export function setTrayNext(a: Alert | null) {
   next = a;
+  buildTrayMenu();
+}
+
+export function setTrayTimers(list: RunningTimer[]) {
+  if (JSON.stringify(list) === JSON.stringify(timers)) return;
+  timers = list;
   buildTrayMenu();
 }
 

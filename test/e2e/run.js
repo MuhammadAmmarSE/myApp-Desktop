@@ -928,6 +928,10 @@ async function scenario(name, fn, always = false) {
     await card.waitFor({ timeout: 30000 });
     await card.getByText("Saved by itself").waitFor({ timeout: 15000 });
     const mine = await until("the reminder on the server", async () => (await live("nudge")).find((r) => r.data.created_by === "assistant" && r.data.text === "Water the balcony plants"));
+    // the sidebar says how many are waiting, on whatever page
+    const inBar = win.locator("nav").getByRole("button", { name: /^Nudges/ });
+    const waiting = (await live("nudge")).filter((r) => ["pending", "seen"].includes(r.data.status) && r.data.due_at <= Date.now()).length;
+    await until(`${waiting} beside Nudges`, async () => (await inBar.innerText()).replace(/\s+/g, " ").trim() === `Nudges ${waiting}`);
     // the assistant's page lists it
     await go("/assistant");
     await win.getByTestId("assistant-nudges").getByText("Water the balcony plants").waitFor({ timeout: 15000 });
@@ -935,8 +939,10 @@ async function scenario(name, fn, always = false) {
     await go("/");
     await win.getByTestId("nudge-card").waitFor({ timeout: 15000 });
     await win.screenshot({ path: path.join(OUT, "nudge-today.png") }).catch(() => {});
-    // on the Nudges page: snooze it for an hour, then mark it done, then clear the history
-    await go("/nudges");
+    // on the Nudges page, from the sidebar: snooze it for an hour, then mark it done, then clear the
+    // history
+    await inBar.click();
+    await win.getByTestId("page-title").getByText("Nudges", { exact: true }).waitFor();
     const now = win.getByTestId("nudges-now");
     await now.waitFor();
     const row = (id) => win.locator(`[data-nudge="${id}"], [data-nudge-row="${id}"]`).first();
@@ -1273,6 +1279,51 @@ async function scenario(name, fn, always = false) {
     await win.getByTestId("project-log").getByText("+").first().waitFor();
   });
 
+  await scenario("work: a running timer is in the title bar on every page and in the tray; stopped from either, its time is logged, never lost", async () => {
+    const site = (await live("project")).find((r) => r.data.name === "Traders website");
+    const now = async () => (await live("project")).find((r) => r.id === site.id).data.timer_from;
+    const tray = () => app.evaluate(() => globalThis.__redlineTray.items.map((i) => i.label));
+    const pill = win.getByTestId("timer-pill");
+    await go(`/work/${site.id}`);
+    if (await pill.count()) throw new Error("a timer in the title bar with none running");
+    await win.getByTestId("timer").getByRole("button", { name: /Start/ }).click();
+    const from = await until("the timer running", now);
+    await go("/notes");
+    await pill.getByText("Traders website").waitFor();
+    await until("the timer in the tray", async () => (await tray()).some((l) => /^Timer on Traders website since /.test(l)));
+    if (process.env.E2E_SHOTS) await win.screenshot({ path: path.join(OUT, "timer-bar.png") });
+    // the smallest window, and larger text in it: nothing in the title bar covers anything else
+    const size = async (width, height, zoom) => {
+      await win.setViewportSize({ width, height });
+      await app.evaluate(({ BrowserWindow }, z) => BrowserWindow.getAllWindows().find((y) => y.isVisible()).webContents.setZoomFactor(z), zoom);
+    };
+    const was = win.viewportSize() || { width: 1440, height: 900 };
+    for (const zoom of [1, 1.4]) {
+      await size(920, 620, zoom);
+      await sleep(500);
+      const [p, search, bell] = await win.evaluate(() => ['[data-testid="timer-pill"]', '[data-testid="title-search"]', 'header button[aria-label*="assistant"]'].map((q) => { const r = document.querySelector(q).getBoundingClientRect(); return { l: r.left, r: r.right }; }));
+      if (process.env.E2E_SHOTS) await win.screenshot({ path: path.join(OUT, `timer-bar-${zoom}.png`) });
+      if (!(p.l >= search.r && p.r <= bell.l + 1)) throw new Error(`at ${zoom}: timer ${JSON.stringify(p)}, search ${JSON.stringify(search)}, bell ${JSON.stringify(bell)}`);
+    }
+    await size(was.width, was.height, 1);
+    // stopped from the tray, and Log time closed without saving: the timer can run on
+    await app.evaluate(() => globalThis.__redlineTray.items.find((i) => i.label === "Stop and log the time").click());
+    await dialog().getByText("How long").waitFor();
+    await until("the timer stopped", async () => !(await now()));
+    await win.keyboard.press("Escape");
+    await win.getByRole("button", { name: "Keep the timer going" }).click();
+    await until("running on from when it was started", async () => (await now()) === from);
+    // stopped from the title bar, and saved
+    const before = (await live("work_log")).length;
+    await win.getByRole("button", { name: "Stop the timer on Traders website" }).click();
+    await dialog().getByText("How long").waitFor();
+    await saveDialog();
+    const log = await until("the time logged", async () => ((await live("work_log")).length === before + 1 ? (await live("work_log")).find((l) => l.data.project_id === site.id && l.data.minutes === 1) : null));
+    if (log.data.type !== "time") throw new Error("not logged as time");
+    await pill.waitFor({ state: "detached" });
+    await until("the tray without it", async () => !(await tray()).some((l) => /^Timer on/.test(l)));
+  });
+
   await scenario("work: a project's page says who it's for and what it runs on, and keeps what to remember", async () => {
     const site = (await live("project")).find((r) => r.data.name === "Traders website");
     await go(`/work/${site.id}`);
@@ -1326,6 +1377,111 @@ async function scenario(name, fn, always = false) {
     if (process.env.E2E_SHOTS) await win.screenshot({ path: path.join(OUT, "server-runs.png") });
     await win.getByTestId("server-runs").getByRole("button", { name: "Traders website" }).click();
     await until("the project's page", async () => (await win.evaluate(() => location.hash)) === `#/work/${site.id}`);
+  });
+
+  await scenario("several at once: Money, Notes, Saved, People, My car and My things do one thing to all that's chosen, with one Undo", async () => {
+    const bar = win.getByTestId("bulk-bar");
+    const pick = async (...rows) => {
+      for (const r of rows) await r.click({ modifiers: ["Control"] });
+      await bar.getByText(`${rows.length} chosen`).waitFor();
+    };
+    const act = (name) => bar.getByRole("button", { name, exact: true }).click();
+    const undo = () => win.getByRole("button", { name: "Undo", exact: true }).last().click();
+    const count = async (kind) => (await live(kind)).length;
+    const shot = async (name) => {
+      if (!process.env.E2E_SHOTS) return;
+      await sleep(350);
+      await win.screenshot({ path: path.join(OUT, `bulk-${name}.png`) });
+    };
+
+    // Money: what they come to, a category for all of them, put back
+    await go("/money");
+    const spent = (await live("money")).filter((r) => r.data.type === "expense" && !r.data.paid_from && !r.data.recurring && r.data.date.slice(0, 7) === day(0).slice(0, 7)).sort((a, b) => b.data.date.localeCompare(a.data.date)).slice(0, 2);
+    const row = (r) => win.locator(`[data-money="${r.id}"]`);
+    await pick(row(spent[0]), row(spent[1]));
+    const sum = spent[0].data.amount + spent[1].data.amount;
+    if (!(await bar.innerText()).replace(/[^\d]/g, " ").includes(sum.toLocaleString("en-US").replace(/,/g, " "))) throw new Error(`the bar doesn't say ${sum}: ${await bar.innerText()}`);
+    await shot("money");
+    await act("Category");
+    await win.getByRole("menuitem", { name: "Shopping", exact: true }).click();
+    const cats = async () => (await live("money")).filter((r) => spent.some((x) => x.id === r.id)).map((r) => r.data.category);
+    await until("both in Shopping", async () => (await cats()).every((c) => c === "Shopping"));
+    await undo();
+    await until("back in their own", async () => (await cats()).sort().join() === spent.map((r) => r.data.category).sort().join());
+
+    // Notes: Ctrl A chooses them all, Esc lets go; two deleted, one Undo
+    await go("/notes");
+    const notes = await count("note");
+    await win.locator("[data-note]").first().waitFor();
+    await win.keyboard.press("Control+a");
+    await bar.getByText(`${notes} chosen`).waitFor();
+    await win.keyboard.press("Escape");
+    await bar.waitFor({ state: "detached" });
+    await pick(win.locator("[data-note]").nth(0), win.locator("[data-note]").nth(1));
+    await shot("notes");
+    // the smallest window with larger text: the whole bar is still there
+    const big = win.viewportSize() || { width: 1440, height: 900 };
+    const zoom = (z) => app.evaluate(({ BrowserWindow }, v) => BrowserWindow.getAllWindows().find((y) => y.isVisible()).webContents.setZoomFactor(v), z);
+    await win.setViewportSize({ width: 920, height: 620 });
+    await zoom(1.4);
+    await sleep(500);
+    await shot("notes-small");
+    const fits = await win.evaluate(() => { const r = document.querySelector('[data-testid="bulk-bar"]').getBoundingClientRect(); return { l: r.left, r: r.right, b: r.bottom, w: innerWidth, h: innerHeight }; });
+    if (fits.l < 0 || fits.r > fits.w || fits.b > fits.h) throw new Error(`the bar doesn't fit: ${JSON.stringify(fits)}`);
+    await win.setViewportSize(big);
+    await zoom(1);
+    await act("Delete");
+    await until("two notes gone", async () => (await count("note")) === notes - 2);
+    await undo();
+    await until("both back", async () => (await count("note")) === notes);
+
+    // Saved: copied together, in the page's order
+    await go("/saved");
+    const clips = win.locator("[data-clip]");
+    await pick(clips.nth(0), clips.nth(1));
+    const ids = [await clips.nth(0).getAttribute("data-clip"), await clips.nth(1).getAttribute("data-clip")];
+    const texts = await live("clip");
+    await act("Copy together");
+    // the message doesn't cover the bar
+    const said = win.getByText("Copied 2 together");
+    await said.waitFor();
+    await sleep(400);
+    const [msg, tools] = [await said.boundingBox(), (await bar.count()) ? await bar.boundingBox() : null];
+    if (tools && msg.y + msg.height > tools.y) throw new Error(`the message covers the bar: ${JSON.stringify({ msg, tools })}`);
+    const clip = await app.evaluate(({ clipboard }) => clipboard.readText());
+    if (clip !== ids.map((id) => texts.find((c) => c.id === id).data.text).join("\n")) throw new Error(`copied: ${clip}`);
+
+    // People: removed and brought back
+    await go("/people");
+    const people = await count("person");
+    await pick(win.locator("[data-person]").nth(1), win.locator("[data-person]").nth(2));
+    await shot("people");
+    await act("Remove");
+    await until("two people gone", async () => (await count("person")) === people - 2);
+    await undo();
+    await until("both people back", async () => (await count("person")) === people);
+
+    // My car: a run of rows with Shift
+    await go("/car");
+    const logs = await count("car_log");
+    await win.locator("[data-log]").nth(0).click({ modifiers: ["Control"] });
+    await win.locator("[data-log]").nth(2).click({ modifiers: ["Shift"] });
+    await bar.getByText("3 chosen").waitFor();
+    await act("Remove");
+    await until("three entries gone", async () => (await count("car_log")) === logs - 3);
+    await undo();
+    await until("all three back", async () => (await count("car_log")) === logs);
+
+    // My things: put away, and back
+    await go("/things");
+    const gone = async () => (await live("thing")).filter((t) => t.data.gone).length;
+    const g = await gone();
+    await pick(win.locator("[data-thing]").nth(0), win.locator("[data-thing]").nth(1));
+    await shot("things");
+    await act("Sold or given away");
+    await until("both put away", async () => (await gone()) === g + 2);
+    await undo();
+    await until("both back in the house", async () => (await gone()) === g);
   });
 
   await scenario("work: a domain about to expire is renewed for a year in one click, and Undo puts it back", async () => {

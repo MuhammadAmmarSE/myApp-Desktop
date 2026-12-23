@@ -43,6 +43,7 @@ import { edit } from "@/store/ui";
 import { gotWish, practiceGrid, removeInterest, splitWord } from "@/lib/interests";
 import { minutesShort } from "@/lib/work";
 import { useListNav } from "@/lib/listNav";
+import { changeAll } from "@/lib/bulk";
 import { usePageKeys } from "@/lib/keys";
 import { setQuery, useQuery } from "@/lib/router";
 import { bridge } from "@/lib/bridge";
@@ -726,8 +727,8 @@ export default function Interests() {
       </div>
 
       <WordReview open={!!review} onClose={() => setReview(null)} interestId={review?.interest ?? null} title={review?.interest ? names.get(review.interest) || "Words" : "All words"} />
-      <BulkBar count={chosenWords.length} onClear={nav.clear}>
-        <Button size="sm" variant="ghost" icon={RotateCcw} onClick={() => (chosenWords.forEach((x) => useRecords.getState().update<"word">(x.id, { box: 0, due: today })), toast(`${chosenWords.length} words to learn again`), nav.clear())}>
+      <BulkBar count={chosenWords.length} total={wordList.length} onAll={nav.selectAll} onClear={nav.clear}>
+        <Button size="sm" variant="ghost" icon={RotateCcw} onClick={() => (toast.undo(`${chosenWords.length} words to learn again`, changeAll(chosenWords, { box: 0, due: today })), nav.clear())}>
           Learn again
         </Button>
         <Button size="sm" variant="ghost" icon={Trash2} className="text-danger" onClick={() => (removeWords(chosenWords), nav.clear())}>

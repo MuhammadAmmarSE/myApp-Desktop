@@ -7,7 +7,9 @@ import clsx from "clsx";
 import { ArrowUpDown, Bookmark, Check, ClipboardPaste, Copy, Pencil, Pin, PinOff, Plus, Search, Trash2 } from "lucide-react";
 import type { Rec } from "@myapp/core";
 import { Button, Chip, Empty, IconButton, Input, Menu, Tag, toast, useContextMenu } from "@/components/ui";
+import { BulkBar } from "@/components/BulkBar";
 import { useList, useRecords } from "@/store/records";
+import { changeAll, removeAll } from "@/lib/bulk";
 import { edit } from "@/store/ui";
 import { useListNav } from "@/lib/listNav";
 import { bridge } from "@/lib/bridge";
@@ -55,10 +57,13 @@ export default function Saved() {
     setFlash(c.id);
     setTimeout(() => setFlash((f) => (f === c.id ? null : f)), 1100);
   };
-  const remove = (list: Rec<"clip">[]) => {
-    const before = list.map((c) => useRecords.getState().byId[c.id]).filter(Boolean);
-    for (const c of list) useRecords.getState().remove(c.id);
-    toast(list.length === 1 ? "Deleted" : `Deleted ${list.length}`, { action: { label: "Undo", run: () => before.forEach((b) => useRecords.getState().restore(b)) } });
+  const remove = (list: Rec<"clip">[]) => toast.undo(list.length === 1 ? "Deleted" : `Deleted ${list.length}`, removeAll(list));
+  const setPinned = (list: Rec<"clip">[], pinned: boolean) => toast.undo(`${pinned ? "Pinned" : "Unpinned"} ${list.length}`, changeAll(list, { pinned }));
+  // one under the other, in the order on the page
+  const copyTogether = (list: Rec<"clip">[]) => {
+    bridge.clipboard.write(list.map((c) => c.data.text).join("\n"));
+    changeAll(list, (c) => ({ uses: (c.data.uses || 0) + 1 }));
+    toast.success(`Copied ${list.length} together`);
   };
   const nav = useListNav(shown, {
     selector: (id) => `[data-clip="${id}"]`,
@@ -66,6 +71,7 @@ export default function Saved() {
     onDelete: remove,
     onNew: () => edit("clip"),
   });
+  const several = shown.filter((c) => nav.selected.has(c.id));
   const paste = async () => {
     const text = (await bridge.clipboard.read()).trim();
     if (!text) return toast("The clipboard has no text");
@@ -186,6 +192,20 @@ export default function Saved() {
           />
         )}
       </div>
+      <BulkBar count={several.length} total={shown.length} onAll={nav.selectAll} onClear={nav.clear}>
+        <Button size="sm" variant="ghost" icon={Copy} onClick={() => (copyTogether(several), nav.clear())}>
+          Copy together
+        </Button>
+        <Button size="sm" variant="ghost" icon={Pin} onClick={() => (setPinned(several, true), nav.clear())}>
+          Pin
+        </Button>
+        <Button size="sm" variant="ghost" icon={PinOff} onClick={() => (setPinned(several, false), nav.clear())}>
+          Unpin
+        </Button>
+        <Button size="sm" variant="ghost" icon={Trash2} className="text-danger" onClick={() => remove(several)}>
+          Delete
+        </Button>
+      </BulkBar>
     </div>
   );
 }

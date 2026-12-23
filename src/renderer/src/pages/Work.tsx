@@ -40,8 +40,9 @@ import { statusWord } from "@/components/forms/WorkEditors";
 import { useList, useRecords } from "@/store/records";
 import { useSettings } from "@/store/settings";
 import { edit } from "@/store/ui";
-import { removeProject, renewedUntil, startTimer, stopTimer, weeklyHours, minutesShort } from "@/lib/work";
+import { removeProject, renewedUntil, startTimer, stopAndLog, weeklyHours, minutesShort } from "@/lib/work";
 import { useListNav } from "@/lib/listNav";
+import { changeAll } from "@/lib/bulk";
 import { usePageKeys } from "@/lib/keys";
 import { navigate, setQuery, useQuery } from "@/lib/router";
 import { bridge } from "@/lib/bridge";
@@ -133,7 +134,7 @@ export default function Work() {
     toast(`${label} copied`);
   };
   const timer = (p: Rec<"project">) => {
-    if (typeof p.data.timer_from === "number") edit("work_log", null, { type: "time", project_id: p.id, minutes: stopTimer(p) });
+    if (typeof p.data.timer_from === "number") stopAndLog(p.id);
     else {
       startTimer(p);
       toast(`Timer started on ${p.data.name}`);
@@ -691,8 +692,8 @@ export default function Work() {
         )}
       </div>
 
-      <BulkBar count={chosen.length} onClear={nav.clear}>
-        <Button size="sm" variant="ghost" icon={CheckCircle2} onClick={() => (chosen.forEach((p) => useRecords.getState().update<"project">(p.id, { status: "done", timer_from: null })), toast(`${chosen.length} projects done`), nav.clear())}>
+      <BulkBar count={chosen.length} total={shownProjects.length} onAll={nav.selectAll} onClear={nav.clear}>
+        <Button size="sm" variant="ghost" icon={CheckCircle2} onClick={() => (toast.undo(`${chosen.length} projects done`, changeAll(chosen, { status: "done", timer_from: null })), nav.clear())}>
           Mark done
         </Button>
         <Button size="sm" variant="ghost" icon={Trash2} className="text-danger" onClick={() => (removeProjects(chosen), nav.clear())}>

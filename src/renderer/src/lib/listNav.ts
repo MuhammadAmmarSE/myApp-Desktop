@@ -2,9 +2,10 @@
 //   ↑ ↓ or J K   move           Enter or E  open
 //   Space or X   tick           Delete      delete (with Undo)
 //   N            add one        Esc         let go of the chosen rows
+//   Ctrl/⌘ A     choose every row
 // Click opens a row; Ctrl/⌘-click adds it to the chosen ones; Shift-click chooses a run of rows.
 import { useEffect, useRef, useState } from "react";
-import { usePageKeys } from "./keys";
+import { useModKey, usePageKeys } from "./keys";
 import { isMac } from "./bridge";
 
 type Opts<T> = {
@@ -84,6 +85,12 @@ export function useListNav<T extends { id: string }>(items: T[], opts: Opts<T>) 
     },
     [items, active, selected],
   );
+
+  useModKey("a", () => {
+    if (items.length < 2) return;
+    setSelected(new Set(items.map((i) => i.id)));
+    return true;
+  });
 
   const click = (t: T, e: React.MouseEvent) => {
     const mod = isMac() ? e.metaKey : e.ctrlKey;

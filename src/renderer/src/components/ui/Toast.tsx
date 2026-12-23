@@ -79,7 +79,7 @@ function Item({ t }: { t: T }) {
 export function ToastHost() {
   const list = useToasts((s) => s.list);
   return (
-    <div aria-live="polite" className="pointer-events-none fixed inset-x-0 bottom-5 z-[300] flex flex-col items-center gap-2">
+    <div aria-live="polite" className="pointer-events-none fixed inset-x-0 bottom-[calc(20px+var(--bulk-h,0px))] z-[300] flex flex-col items-center gap-2">
       <AnimatePresence initial={false}>
         {list.map((t) => (
           <Item key={t.id} t={t} />

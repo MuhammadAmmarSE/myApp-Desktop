@@ -66,6 +66,7 @@ const bridge: Bridge = {
     answerRecords: (id, answer) => ipcRenderer.send(CH.quickRecordsAnswer, id, answer),
   },
   badge: (n) => ipcRenderer.send(CH.badge, n),
+  timers: (list) => ipcRenderer.send(CH.timers, list),
   shortcuts: { record: (on) => ipcRenderer.send(CH.shortcutsRecord, !!on) },
   on: ((event: string, cb: (p: any) => void) => listen(EVENTS[event], cb)) as Bridge["on"],
 };

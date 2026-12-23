@@ -86,7 +86,7 @@ export const FEATURES: Feature[] = [
     how: [
       "A time rings a reminder; daily, weekly or monthly repeats move on when ticked.",
       "Phone: swipe right to tick, left to delete (Undo); hold for its menu (move to tomorrow, edit).",
-      'Computer: one line adds it with its day, time, tags and priority ("call mum tomorrow 6pm #family !"); list or board by day; Ctrl/⇧-click to select several.',
+      'Computer: one line adds it with its day, time, tags and priority ("call mum tomorrow 6pm #family !"); list or board by day; Ctrl/⌘- or ⇧-click to choose several and do one thing to all of them (Ctrl/⌘ A for all), here and in Money, Notes, People and the other lists.',
     ],
     kinds: ["todo"],
     phone: ["/todos"],
@@ -258,7 +258,7 @@ export const FEATURES: Feature[] = [
     what: "Projects (for a client or your own) with the time put in, the rate or fixed price, what's paid and owed; clients; servers (never their passwords) and domains with their renewals.",
     where: "Phone: More → Work, and a project's own page. Computer: Work, and a project's page.",
     how: [
-      "A timer on a project keeps running if the app closes and logs the time when stopped (S on the computer).",
+      "A timer on a project keeps running if the app closes and logs the time when stopped (S on the computer). On the computer it's also in the title bar of every page and in the tray's menu, to stop from there. Closing \"Log time\" without saving offers to keep the timer going.",
       "A project's page shows who it's for, the hours of the last eight weeks, what's still to be paid, its code, the domains and server it runs on, the Claude session that works on it, and the to-dos and memories that name it. Put those in once (Edit project) and the assistant can say what runs where.",
       "Log time with the stepper; a payment can go into Money as income.",
       "Domains and server bills ring a reminder before they're due; Renewed moves them on a year.",
@@ -324,7 +324,7 @@ export const FEATURES: Feature[] = [
     name: "Nudges (the app and the assistant bringing things up)",
     status: "built",
     what: "Something brought up at the right moment: a to-do past its day, what's on for today, the evening before a plan, a birthday a few days off, a hisaab open a while, a loan past its day, a monthly bill whose day has gone by, a practice goal falling behind, spending running ahead of last month, or a reminder the assistant set for you. One card on Today, all of them in the assistant, and a notification when one is due (never in quiet hours, at most four a day).",
-    where: "Phone: the card on Today, the top of the assistant, and Settings → Assistant → Nudges (with the history). Computer: the card on Today, the assistant's side panel, and Settings → Assistant.",
+    where: "Phone: the card on Today, the top of the assistant, and Settings → Assistant → Nudges (with the history). Computer: Nudges in the sidebar (with how many are waiting), the card on Today, the assistant's side panel, and Settings → Assistant.",
     how: [
       "On a nudge: Done, Snooze 1h, Snooze till tomorrow, Dismiss, or Open the record it's about.",
       "The app checks when you open it: it never brings up the same thing twice, and a nudge whose reason has gone (the to-do is done, the loan paid) ends by itself.",

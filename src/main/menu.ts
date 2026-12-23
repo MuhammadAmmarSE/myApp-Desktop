@@ -63,6 +63,8 @@ export function buildMenu() {
         go("Money", "/money", "6"),
         go("People and dates", "/people", "7"),
         go("Assistant", "/assistant", "8"),
+        item("Nudges", "", cmd({ type: "navigate", to: "/nudges" })),
+        item("Memory", "", cmd({ type: "navigate", to: "/memory" })),
         { type: "separator" },
         item("Search everything", "CmdOrCtrl+K", cmd({ type: "palette" })),
       ],

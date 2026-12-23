@@ -28,6 +28,8 @@ import { useUI, edit } from "@/store/ui";
 import { startBadges, useBadgeStore } from "@/store/badges";
 import { ConfirmHost, ContextMenuHost, ToastHost, toast, Working } from "@/components/ui";
 import { TitleBar } from "@/components/shell/TitleBar";
+import { timersKey } from "@/components/shell/TimerPill";
+import { stopAndLog } from "@/lib/work";
 import { Sidebar } from "@/components/shell/Sidebar";
 import { Background } from "@/components/shell/Background";
 import { CommandPalette } from "@/components/shell/CommandPalette";
@@ -124,6 +126,7 @@ function handleCommand(cmd: Command) {
   else if (cmd.type === "shortcuts") useUI.getState().setShortcuts(true);
   else if (cmd.type === "sync") void syncNow();
   else if (cmd.type === "talk") talk();
+  else if (cmd.type === "timer-stop") stopAndLog(cmd.id);
   else if (cmd.type === "new") {
     if (cmd.what === "capture") navigate("/capture");
     else if (cmd.what === "note") navigate("/notes/new");
@@ -234,6 +237,11 @@ function ShellEffects() {
   // late to-dos on the dock / taskbar (the counts are worked out once, for this and the sidebar)
   const late = useBadgeStore((s) => (s.badges?.overdue.tone === "danger" ? s.badges.overdue.n : 0));
   useEffect(() => bridge.badge(late), [late]);
+  // a running work timer shows in the tray too, also while the window is closed
+  const timers = useRecords(timersKey);
+  useEffect(() => bridge.timers(JSON.parse(timers)), [timers]);
+  // signed out: the tray has none to show
+  useEffect(() => () => bridge.timers([]), []);
   return null;
 }
 

@@ -8,13 +8,15 @@ import clsx from "clsx";
 import { Archive, ArchiveRestore, Armchair, Copy, Hammer, Laptop, LayoutGrid, Package, Pencil, Plus, Refrigerator, Rows3, Search, ShieldAlert, ShieldCheck, Smartphone, Trash2, Tv, Watch, Wallet, type LucideIcon } from "lucide-react";
 import { daysBetween, isoDate, thingsSummary, THING_CATEGORIES, warrantyLeft, warrantyStatus, type Rec } from "@myapp/core";
 import { Button, Card, Chip, Empty, IconButton, Input, Segmented, Stat, Tag, toast, useContextMenu } from "@/components/ui";
-import { useList, useRecords } from "@/store/records";
+import { BulkBar } from "@/components/BulkBar";
+import { useList } from "@/store/records";
+import { changeAll, undoAll } from "@/lib/bulk";
 import { useSettings } from "@/store/settings";
 import { edit } from "@/store/ui";
 import { removeThing } from "@/lib/things";
 import { useListNav } from "@/lib/listNav";
 import { bridge } from "@/lib/bridge";
-import { money, shortDate } from "@/lib/format";
+import { money, plural, shortDate } from "@/lib/format";
 import { rise } from "@/theme/motion";
 
 const ICON: Record<string, LucideIcon> = { Phone: Smartphone, Laptop, Electronics: Tv, Appliance: Refrigerator, Furniture: Armchair, Watch, Tools: Hammer, Other: Package };
@@ -58,13 +60,14 @@ export default function Things() {
     return THING_CATEGORIES.filter((c) => m.has(c)).map((c) => [c, m.get(c)!] as const);
   }, [things, gone]);
 
-  const remove = (t: Rec<"thing">) => {
-    const undo = removeThing(t);
-    toast(`${t.data.name} removed${t.data.money_id ? " (and from Money)" : ""}`, { action: { label: "Undo", run: undo } });
+  const remove = (list: Rec<"thing">[]) => {
+    const what = list.length === 1 ? list[0].data.name : plural(list.length, "thing");
+    toast.undo(`${what} removed${list.some((t) => t.data.money_id) ? " (and from Money)" : ""}`, undoAll(list.map(removeThing)));
   };
-  const toggleGone = (t: Rec<"thing">) => {
-    useRecords.getState().update<"thing">(t.id, { gone: !t.data.gone });
-    toast(t.data.gone ? `${t.data.name} is back` : `${t.data.name} put away`, { action: { label: "Undo", run: () => useRecords.getState().update<"thing">(t.id, { gone: !!t.data.gone }) } });
+  // the page shows either what you have or what's gone, so what's chosen is all one or the other
+  const putAway = (list: Rec<"thing">[], away: boolean) => {
+    const what = list.length === 1 ? list[0].data.name : plural(list.length, "thing");
+    toast.undo(away ? `${what} put away` : `${what} ${list.length === 1 ? "is" : "are"} back`, changeAll(list, { gone: away }));
   };
   const copy = (label: string, value: string) => {
     bridge.clipboard.write(value);
@@ -74,11 +77,13 @@ export default function Things() {
     { label: "Edit", icon: Pencil, onSelect: () => edit("thing", t) },
     ...(t.data.serial ? [{ label: "Copy the serial", icon: Copy, onSelect: () => copy("Serial", t.data.serial!) }] : []),
     ...(t.data.receipt_no ? [{ label: "Copy the receipt number", icon: Copy, onSelect: () => copy("Receipt number", t.data.receipt_no!) }] : []),
-    { label: t.data.gone ? "I still have it" : "Sold or given away", icon: t.data.gone ? ArchiveRestore : Archive, onSelect: () => toggleGone(t) },
+    { label: t.data.gone ? "I still have it" : "Sold or given away", icon: t.data.gone ? ArchiveRestore : Archive, onSelect: () => putAway([t], !t.data.gone) },
     { type: "separator" as const },
-    { label: "Remove", icon: Trash2, danger: true, onSelect: () => remove(t) },
+    { label: "Remove", icon: Trash2, danger: true, onSelect: () => remove([t]) },
   ];
-  const nav = useListNav(shown, { selector: (id) => `[data-thing="${id}"]`, onOpen: (t) => edit("thing", t), onDelete: (l) => l.forEach(remove), onNew: () => edit("thing") });
+  const nav = useListNav(shown, { selector: (id) => `[data-thing="${id}"]`, onOpen: (t) => edit("thing", t), onDelete: remove, onNew: () => edit("thing") });
+  const chosen = shown.filter((t) => nav.selected.has(t.id));
+  const cost = chosen.reduce((n, t) => n + (t.data.price || 0), 0);
 
   return (
     <div className="h-full overflow-y-auto px-8 pb-12 pt-6" data-testid="things">
@@ -161,7 +166,7 @@ export default function Things() {
                     transition={{ duration: 0.25, delay: Math.min(i, 12) * 0.02 }}
                     onClick={(e) => nav.click(t, e)}
                     onContextMenu={(e) => ctx(e, menu(t))}
-                    className={clsx("group flex cursor-pointer flex-col gap-3 rounded-[16px] p-4 glass transition-[box-shadow,transform] hover:-translate-y-0.5", nav.active === t.id ? "shadow-[inset_0_0_0_1.5px_var(--c-accent)]" : "hairline hover:shadow-[var(--shadow-card)]", t.data.gone && "opacity-70")}
+                    className={clsx("group flex cursor-pointer flex-col gap-3 rounded-[16px] p-4 glass transition-[box-shadow,transform] hover:-translate-y-0.5", nav.selected.has(t.id) ? "bg-accent-soft/50 shadow-[inset_0_0_0_1.5px_var(--c-accent)]" : nav.active === t.id ? "shadow-[inset_0_0_0_1.5px_var(--c-accent)]" : "hairline hover:shadow-[var(--shadow-card)]", t.data.gone && "opacity-70")}
                   >
                     <div className="flex items-start gap-3">
                       <span className="grid h-11 w-11 shrink-0 place-items-center rounded-[13px] bg-accent-soft text-accent-text">
@@ -218,7 +223,7 @@ export default function Things() {
                   const w = warrantyStatus(t.data, today);
                   const Icon = ICON[t.data.category || "Other"] || Package;
                   return (
-                    <tr key={t.id} data-thing={t.id} onClick={(e) => nav.click(t, e)} onContextMenu={(e) => ctx(e, menu(t))} className={clsx("border-t border-line/60", nav.active === t.id ? "bg-hover" : "hover:bg-hover")}>
+                    <tr key={t.id} data-thing={t.id} onClick={(e) => nav.click(t, e)} onContextMenu={(e) => ctx(e, menu(t))} className={clsx("border-t border-line/60", nav.selected.has(t.id) ? "bg-accent-soft/50" : nav.active === t.id ? "bg-hover" : "hover:bg-hover")}>
                       <td className="px-4 py-2">
                         <div className="flex items-center gap-2.5">
                           <Icon size={15} className="text-text3" />
@@ -249,6 +254,14 @@ export default function Things() {
           </Card>
         )}
       </div>
+      <BulkBar count={chosen.length} note={cost ? money(Math.round(cost), currency) : undefined} total={shown.length} onAll={nav.selectAll} onClear={nav.clear}>
+        <Button size="sm" variant="ghost" icon={gone ? ArchiveRestore : Archive} onClick={() => (putAway(chosen, !gone), nav.clear())}>
+          {gone ? "I still have them" : "Sold or given away"}
+        </Button>
+        <Button size="sm" variant="ghost" icon={Trash2} className="text-danger" onClick={() => (remove(chosen), nav.clear())}>
+          Remove
+        </Button>
+      </BulkBar>
     </div>
   );
 }

@@ -5,7 +5,7 @@
 ```
 main process (Node)                       screens (Chromium, sandboxed)
   windows.ts   main window, Quick window    pages/        one file per page
-  tray.ts      tray icon and its menu      components/   ui kit, shell, editors, charts, orb
+  tray.ts      tray icon, menu, timers     components/   ui kit, shell, editors, charts, orb
   menu.ts      the app menu                store/        records, sync, auth, settings, ui
   shortcuts.ts the global shortcut         lib/          pure helpers (tested) and the bridge
   reminders.ts notifications, quiet hours
@@ -314,7 +314,8 @@ it and fails when a rule is broken.
 - **Draw only what changed.** The shell's work (sync, badges, the Quick window's context) lives
   in `ShellEffects`, which draws nothing, so a record changing doesn't redraw every page. A change
   costs what it touches: the lists of its own kinds, the count of changes to send moved by what
-  changed. The badges are counted once (`store/badges.ts`) for the sidebar and the taskbar.
+  changed. The badges are counted once (`store/badges.ts`) for the sidebar and the taskbar; the one
+  beside Nudges counts what's waiting now and wakes once, when the next nudge comes due.
   Rows are `memo` with stable handlers; the quick-add line owns its own text; a note's preview
   follows the typing a beat behind (`useDeferredValue`); polled data is only set when it
   changed (a chat's run too). Stores are read with narrow selectors: the assistant's screens pick
@@ -331,13 +332,38 @@ it and fails when a rule is broken.
 ## Keyboard
 
 Ctrl/⌘ K search, ? shortcuts, Ctrl/⌘ 1–9 pages, N new on any page, J/K or arrows to move through a
-list, Enter to open, Space or X to tick, Delete to remove (with Undo), Ctrl/Shift-click to select
-several. Calendar: T today, M/W/D/A views, ←/→. Money: ←/→ months, T this month. Work: T logs
+list, Enter to open, Space or X to tick, Delete to remove (with Undo), Ctrl/Shift-click to choose
+several, Ctrl/⌘ A for every row (in a text box it still selects the text), Esc to let go of them. Calendar: T today, M/W/D/A views, ←/→. Money: ←/→ months, T this month. Work: T logs
 time, S starts or stops the chosen project's timer (on a project's page: T, P got paid, E edit, S
 timer, Esc back). Interests: R goes over the words that are due (Space shows the meaning, → knew
 it, ← didn't). Editors save with Ctrl/⌘ Enter. A list or menu that closes hands the keyboard back
 to what opened it at once (`Popover` in `components/ui/Overlay.tsx`): it stays on the page while it
 fades, and a key pressed then would choose from it again.
+
+## Several at once (`components/BulkBar.tsx`, `lib/bulk.ts`)
+
+Every page with a list uses `useListNav` for choosing and `BulkBar` for what's chosen: how many, what
+they come to (`note`, on Money, My car and My things), "All N" (`total`, `onAll`), the page's own
+actions, and Esc. An action goes through `changeAll` (one patch, or one worked out per record) or
+`removeAll`, or the module's own remover where a record has money in step with it (`undoAll` joins
+those). Each gives a single way back: Undo restores only the fields that were changed, so an edit
+made meanwhile to another field stays. The bar says its height in `--bulk-h`, so messages show above
+it, and it goes on to a second line rather than past the window's edges.
+
+## The work timer outside Work (`components/shell/TimerPill.tsx`, `lib/work.ts`, `main/timers.ts`)
+
+`runningTimers()` lists the projects with a `timer_from`. The title bar shows the one started last
+(its name from 1320 px, then only how long) with Stop; when several run, its menu has them all. It
+draws again when a timer starts, stops or is renamed, and once a minute with the app's one clock.
+The same list goes to the main process over `timers` only when it changes; it's checked there
+(`cleanTimers`: from the main window only, at most three, tidy names) and put in the tray's menu and
+its tooltip as "Timer on … since 10:24", which stays true without a rebuild every minute. The tray's
+"Stop and log the time" shows the window and sends the `timer-stop` command. Both go through
+`stopAndLog`: the timer stops, "Log time" opens with the minutes, and if it's closed without a time
+entry being saved, a message offers "Keep the timer going", which puts `timer_from` back.
+
+The title bar is a grid of three parts (where you are, the search box, the rest), so nothing in it
+can cover anything else whatever the window's size or the text's.
 
 ## Editors
 

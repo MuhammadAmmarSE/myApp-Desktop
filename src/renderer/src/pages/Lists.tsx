@@ -14,6 +14,7 @@ import { useList, useRecords } from "@/store/records";
 import { useSettings } from "@/store/settings";
 import { edit } from "@/store/ui";
 import { useListNav } from "@/lib/listNav";
+import { changeAll } from "@/lib/bulk";
 import { unbuyAll, unbuyOne } from "@/lib/purchase";
 import { useNow } from "@/lib/clock";
 import { bridge } from "@/lib/bridge";
@@ -247,8 +248,8 @@ export default function Lists() {
         )}
       </div>
 
-      <BulkBar count={sel.length} onClear={nav.clear}>
-        <Button size="sm" variant="ghost" icon={Check} onClick={() => (sel.forEach((i) => useRecords.getState().update<"item">(i.id, { done: true, done_at: Date.now() })), nav.clear(), toast(`Bought ${sel.length}`))}>
+      <BulkBar count={sel.length} total={ordered.length} onAll={nav.selectAll} onClear={nav.clear}>
+        <Button size="sm" variant="ghost" icon={Check} onClick={() => (toast.undo(`Bought ${sel.length}`, changeAll(sel, { done: true, done_at: Date.now() })), nav.clear())}>
           Bought
         </Button>
         <Button size="sm" variant="ghost" icon={ReceiptText} onClick={() => (edit("purchase", null, { picked: sel.map((i) => i.id) }), nav.clear())} data-testid="bulk-one-price">

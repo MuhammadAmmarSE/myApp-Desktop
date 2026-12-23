@@ -339,7 +339,7 @@ export default function Todos() {
         </div>
       </div>
 
-      <BulkBar count={sel.length} onClear={nav.clear}>
+      <BulkBar count={sel.length} total={ordered.length} onAll={nav.selectAll} onClear={nav.clear}>
         <Button size="sm" variant="ghost" icon={CheckSquare} onClick={() => tickAll(sel)}>
           Tick
         </Button>

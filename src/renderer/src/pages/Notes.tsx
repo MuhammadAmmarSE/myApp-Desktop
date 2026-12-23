@@ -37,7 +37,9 @@ import {
 } from "lucide-react";
 import { cleanTags, type Rec } from "@myapp/core";
 import { Button, Chip, Empty, IconButton, Input, Kbd, Menu, Segmented, Tag, toast, Tooltip, useContextMenu } from "@/components/ui";
+import { BulkBar } from "@/components/BulkBar";
 import { useList, useRecords } from "@/store/records";
+import { changeAll, removeAll } from "@/lib/bulk";
 import { navigate } from "@/lib/router";
 import { dropNotes, dropWord, INBOX, isInbox, sendToAi } from "@/lib/inbox";
 import { useListNav } from "@/lib/listNav";
@@ -81,25 +83,27 @@ export default function Notes({ params }: { params: Record<string, string> }) {
   const nav = useListNav(shown, {
     selector: (i) => `[data-note="${i}"]`,
     onOpen: (n) => navigate(`/notes/${n.id}`),
-    onDelete: (l) => l.forEach((n) => removeNote(n)),
+    onDelete: (l) => removeNotes(l),
     onNew: () => navigate("/notes/new"),
   });
 
-  const removeNote = (n: Rec<"note">) => {
-    const before = useRecords.getState().byId[n.id];
-    useRecords.getState().remove(n.id);
-    if (id === n.id) navigate("/notes", { replace: true });
-    toast(`Deleted "${(n.data.title || "Untitled").slice(0, 40)}"`, { action: { label: "Undo", run: () => before && useRecords.getState().restore(before) } });
+  const removeNotes = (list: Rec<"note">[]) => {
+    const undo = removeAll(list);
+    if (list.some((n) => n.id === id)) navigate("/notes", { replace: true });
+    toast.undo(list.length === 1 ? `Deleted "${(list[0].data.title || "Untitled").slice(0, 40)}"` : `Deleted ${list.length} notes`, undo);
   };
+  const noteText = (n: Rec<"note">) => `${n.data.title}\n\n${n.data.body}`.trim();
+  const setPinned = (list: Rec<"note">[], pinned: boolean) => toast.undo(`${pinned ? "Pinned" : "Unpinned"} ${list.length} notes`, changeAll(list, { pinned }));
+  const several = shown.filter((n) => nav.selected.has(n.id));
   // the rows get the same two functions every time, so saving the note you're writing redraws only
   // its own row; the functions act on the page's latest state
   const rowMenu = (n: Rec<"note">, e: React.MouseEvent) =>
     ctx(e, [
       { label: n.data.pinned ? "Unpin" : "Pin to the top", icon: n.data.pinned ? PinOff : Pin, onSelect: () => useRecords.getState().update<"note">(n.id, { pinned: !n.data.pinned }) },
-      { label: "Copy the text", icon: Copy, onSelect: () => (bridge.clipboard.write(`${n.data.title}\n\n${n.data.body}`.trim()), toast("Copied")) },
+      { label: "Copy the text", icon: Copy, onSelect: () => (bridge.clipboard.write(noteText(n)), toast("Copied")) },
       { label: "Send to AI", icon: Sparkles, onSelect: () => sendToAi([n]) },
       { type: "separator" },
-      { label: "Delete", icon: Trash2, danger: true, onSelect: () => removeNote(n) },
+      { label: "Delete", icon: Trash2, danger: true, onSelect: () => removeNotes([n]) },
     ]);
   const latest = useRef({ click: nav.click, menu: rowMenu });
   latest.current = { click: nav.click, menu: rowMenu };
@@ -215,7 +219,7 @@ export default function Notes({ params }: { params: Record<string, string> }) {
               current.current = newId;
               navigate(`/notes/${newId}`, { replace: true });
             }}
-            onDelete={removeNote}
+            onDelete={(n) => removeNotes([n])}
           />
         ) : (
           <div className="grid h-full place-items-center">
@@ -239,6 +243,24 @@ export default function Notes({ params }: { params: Record<string, string> }) {
           </div>
         )}
       </main>
+
+      <BulkBar count={several.length} total={shown.length} onAll={nav.selectAll} onClear={nav.clear}>
+        <Button size="sm" variant="ghost" icon={Pin} onClick={() => (setPinned(several, true), nav.clear())}>
+          Pin
+        </Button>
+        <Button size="sm" variant="ghost" icon={PinOff} onClick={() => (setPinned(several, false), nav.clear())}>
+          Unpin
+        </Button>
+        <Button size="sm" variant="ghost" icon={Copy} onClick={() => (bridge.clipboard.write(several.map(noteText).join("\n\n---\n\n")), toast(`Copied ${several.length} notes`), nav.clear())}>
+          Copy
+        </Button>
+        <Button size="sm" variant="ghost" icon={Sparkles} onClick={() => sendToAi(several)}>
+          Send to AI
+        </Button>
+        <Button size="sm" variant="ghost" icon={Trash2} className="text-danger" onClick={() => removeNotes(several)}>
+          Delete
+        </Button>
+      </BulkBar>
     </div>
   );
 }

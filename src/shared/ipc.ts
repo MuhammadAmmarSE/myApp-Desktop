@@ -42,6 +42,13 @@ export interface Alert {
   key?: string; // stable id, so the same alert isn't shown twice
 }
 
+// a timer running on a project, for the tray
+export interface RunningTimer {
+  id: string; // the project
+  name: string;
+  from: number; // running since (epoch ms)
+}
+
 // settings the main process acts on (the rest live with the screens)
 export interface Prefs {
   closeToTray: boolean; // closing the window keeps Redline in the tray, so reminders still ring
@@ -128,6 +135,7 @@ export type Command =
   | { type: "sync" }
   | { type: "talk" } // talk to the assistant: start listening (or stop, if it is)
   | { type: "shortcuts" }
+  | { type: "timer-stop"; id: string } // stop the timer on this project and log its time
   | { type: "create"; drafts: Draft[]; say?: string };
 
 // a file picked to send to the assistant (data: base64)
@@ -216,6 +224,8 @@ export interface Bridge {
     answerRecords(id: number, answer: QuickKnows): void;
   };
   badge(count: number): void;
+  // the timers running now, for the tray (none: an empty list)
+  timers(list: RunningTimer[]): void;
   // recording a shortcut in Settings: the keys come as "shortcut-key" events until it's turned off
   shortcuts: { record(on: boolean): void };
   on(event: "command", cb: (cmd: Command) => void): () => void;
@@ -276,6 +286,7 @@ export const CH = {
   quickRecords: "quick:records",
   quickRecordsAnswer: "quick:records-answer",
   badge: "badge",
+  timers: "timers",
   shortcutsRecord: "shortcuts:record",
   // main -> renderer
   evCommand: "ev:command",

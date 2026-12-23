@@ -5,8 +5,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import clsx from "clsx";
-import { ArrowDownLeft, ArrowUpRight, Banknote, CalendarRange, ChevronLeft, ChevronRight, Copy, Download, Filter, Gauge, HandCoins, Pencil, PiggyBank, Plus, Receipt, Repeat, Search, Trash2, TrendingDown, TrendingUp, Wallet, X } from "lucide-react";
-import { flowMoved, inHand, isoDate, monthJobs, owedFlow, monthTotals, ownMoney, potStanding, POT_503020, POT_STARTERS, type Rec } from "@myapp/core";
+import { ArrowDownLeft, ArrowUpRight, Banknote, CalendarRange, ChevronLeft, ChevronRight, Copy, Download, Filter, Gauge, HandCoins, Pencil, PiggyBank, Plus, Receipt, Repeat, Search, Tags, Trash2, TrendingDown, TrendingUp, Wallet, X } from "lucide-react";
+import { EXPENSE_CATEGORIES, INCOME_CATEGORIES, flowMoved, inHand, isoDate, monthJobs, owedFlow, monthTotals, ownMoney, potStanding, POT_503020, POT_STARTERS, type Rec } from "@myapp/core";
 import { createPot, potVar, usePots } from "@/lib/pots";
 import { JobsBar, PotMark, PotMeter, POT_ICON } from "@/components/forms/PotEditors";
 import { moveOntoFund, useFunds } from "@/lib/funds";
@@ -14,9 +14,11 @@ import { FundLine } from "@/components/funds/FundLine";
 import { OwedLine } from "@/components/funds/OwedLine";
 import { Bills, endBill } from "@/components/money/Bills";
 import { useOwed } from "@/lib/owed";
-import { Button, Card, CardTitle, Empty, IconButton, Input, Segmented, Stat, Tag, toast, useContextMenu } from "@/components/ui";
+import { Button, Card, CardTitle, Empty, IconButton, Input, Menu, Segmented, Stat, Tag, toast, useContextMenu } from "@/components/ui";
 import { BarList, ColumnChart, Legend, LineChart } from "@/components/charts";
+import { BulkBar } from "@/components/BulkBar";
 import { useList, useRecords } from "@/store/records";
+import { changeAll, removeAll } from "@/lib/bulk";
 import { useSettings } from "@/store/settings";
 import { edit } from "@/store/ui";
 import { byCategory, daysIn, monthTitle, perDay, perMonth, projection, running, shiftMonth } from "@/lib/money";
@@ -164,10 +166,18 @@ export default function Money() {
     onNew: () => edit("money", null, { date: isNow ? today : `${month}-01` }),
   });
   const remove = (l: Rec<"money">[]) => {
-    const before = l.map((r) => useRecords.getState().byId[r.id]).filter(Boolean);
-    for (const r of l) useRecords.getState().remove(r.id);
+    const undo = removeAll(l);
     nav.clear();
-    toast(l.length === 1 ? "Entry deleted" : `Deleted ${l.length}`, { action: { label: "Undo", run: () => before.forEach((b) => useRecords.getState().restore(b)) } });
+    toast.undo(l.length === 1 ? "Entry deleted" : `Deleted ${l.length}`, undo);
+  };
+  // several chosen: what they come to, and what fits all of them (a category belongs to spending or
+  // to earning; only spending goes on a hisaab)
+  const several = shownRows.filter((r) => nav.selected.has(r.id));
+  const oneKind = several.length && several.every((r) => r.data.type === several[0].data.type) ? several[0].data.type : null;
+  const sumWord = several.every((r) => (r.data.currency || currency) === currency) ? money(Math.round(Math.abs(several.reduce((n, r) => n + (r.data.type === "income" ? r.data.amount : -r.data.amount), 0))), currency) : "";
+  const recategorise = (l: Rec<"money">[], category: string) => {
+    toast.undo(`${l.length} entries in ${category} now`, changeAll(l, { category }));
+    nav.clear();
   };
   const duplicate = (r: Rec<"money">) => edit("money", null, { ...r.data, date: today, recurring: null });
   // bought with someone's money but noted as yours: onto their hisaab (every spending row picked, when
@@ -672,6 +682,33 @@ export default function Money() {
           </div>
         </div>
       </div>
+      <BulkBar count={several.length} note={sumWord} total={shownRows.length} onAll={nav.selectAll} onClear={nav.clear}>
+        {oneKind && (
+          <Menu
+            placement="top-start"
+            trigger={(open) => (
+              <Button size="sm" variant="ghost" icon={Tags} onClick={open}>
+                Category
+              </Button>
+            )}
+            items={(oneKind === "income" ? INCOME_CATEGORIES : EXPENSE_CATEGORIES).map((c) => ({ label: c, onSelect: () => recategorise(several, c) }))}
+          />
+        )}
+        {oneKind === "expense" && funds.open.length > 0 && (
+          <Menu
+            placement="top-start"
+            trigger={(open) => (
+              <Button size="sm" variant="ghost" icon={HandCoins} onClick={open}>
+                Put on a hisaab
+              </Button>
+            )}
+            items={funds.open.slice(0, 8).map((f) => ({ label: `${f.fund.data.from || "Their"}'s hisaab`, hint: f.fund.data.purpose || undefined, onSelect: () => putOnFund(f.fund, several[0]) }))}
+          />
+        )}
+        <Button size="sm" variant="ghost" icon={Trash2} className="text-danger" onClick={() => remove(several)}>
+          Delete
+        </Button>
+      </BulkBar>
     </div>
   );
 }

@@ -1,8 +1,8 @@
 // The pages, in the sidebar's order, with their icons and shortcuts.
-import { Bot, Brain, Briefcase, CalendarDays, Car, CheckSquare, Bookmark, LayoutDashboard, NotebookPen, Package, ShoppingCart, Sparkles, Users, Wallet, type LucideIcon } from "lucide-react";
+import { BellRing, Bot, Brain, Briefcase, CalendarDays, Car, CheckSquare, Bookmark, LayoutDashboard, NotebookPen, Package, ShoppingCart, Sparkles, Users, Wallet, type LucideIcon } from "lucide-react";
 
 export type NavItem = { to: string; label: string; icon: LucideIcon; n?: string; badge?: BadgeKey };
-export type BadgeKey = "today" | "overdue" | "buy" | "dates" | "car" | "things" | "work" | "interests" | "approvals";
+export type BadgeKey = "today" | "overdue" | "buy" | "dates" | "car" | "things" | "work" | "interests" | "approvals" | "nudges";
 
 export const NAV: { title: string; items: NavItem[] }[] = [
   {
@@ -36,6 +36,7 @@ export const NAV: { title: string; items: NavItem[] }[] = [
     title: "Help",
     items: [
       { to: "/assistant", label: "Assistant", icon: Bot, n: "8", badge: "approvals" },
+      { to: "/nudges", label: "Nudges", icon: BellRing, badge: "nudges" },
       { to: "/memory", label: "Memory", icon: Brain },
     ],
   },

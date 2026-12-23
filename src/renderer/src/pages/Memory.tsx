@@ -201,7 +201,7 @@ export default function Memory() {
           )}
         </>
       )}
-      <BulkBar count={chosen.length} onClear={nav.clear}>
+      <BulkBar count={chosen.length} total={shown.length} onAll={nav.selectAll} onClear={nav.clear}>
         <Button size="sm" variant="ghost" icon={Pin} onClick={() => setPinned(chosen, true)}>
           Pin
         </Button>

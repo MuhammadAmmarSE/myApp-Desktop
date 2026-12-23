@@ -10,17 +10,19 @@ import { Banknote, Brain, Cake, CalendarDays, CalendarHeart, CheckSquare, Copy, 
 import { dateStarters, daysBetween, isoDate, nextOccurrence, personHeads, yearsAt, type Rec, type Relation } from "@myapp/core";
 import { Button, Card, CardTitle, Chip, Empty, IconButton, Input, ProgressRing, Tag, toast, useContextMenu } from "@/components/ui";
 import { relationLabel } from "@/components/forms/Editors";
+import { BulkBar } from "@/components/BulkBar";
 import { FundLine } from "@/components/funds/FundLine";
 import { OwedLine } from "@/components/funds/OwedLine";
 import { MemoryRows } from "@/components/MemoryRows";
 import { usePersonView } from "@/lib/about";
-import { useList, useRecords } from "@/store/records";
+import { useList } from "@/store/records";
+import { removeAll } from "@/lib/bulk";
 import { useSettings } from "@/store/settings";
 import { edit } from "@/store/ui";
 import { useListNav } from "@/lib/listNav";
 import { setQuery, useQuery } from "@/lib/router";
 import { bridge } from "@/lib/bridge";
-import { dayWord, initials, monthDay, time12 } from "@/lib/format";
+import { dayWord, initials, monthDay, plural, time12 } from "@/lib/format";
 import { rise } from "@/theme/motion";
 
 const GROUPS: { id: string; label: string; has: (r: Relation) => boolean }[] = [
@@ -93,8 +95,11 @@ export default function People() {
   const nav = useListNav(shown, {
     selector: (id) => `[data-person="${id}"]`,
     onOpen: (p) => setQuery({ id: p.id }),
+    onDelete: removePeople,
     onNew: () => edit("person"),
   });
+  const several = shown.filter((p) => nav.selected.has(p.id));
+  const numbers = several.filter((p) => p.data.phone);
 
   return (
     <div className="h-full overflow-y-auto px-8 pb-12 pt-6" data-testid="people">
@@ -192,10 +197,10 @@ export default function People() {
                             { label: "Add a date for them", icon: Cake, onSelect: () => edit("date", null, { person_id: p.id, kind: dates.some((d) => d.data.person_id === p.id && d.data.kind === "birthday") ? "other" : "birthday" }) },
                             ...(p.data.phone ? [{ label: "Copy the number", icon: Copy, onSelect: () => (bridge.clipboard.write(p.data.phone!), toast("Copied")) }] : []),
                             { type: "separator" as const },
-                            { label: "Remove", icon: Trash2, danger: true, onSelect: () => removePerson(p) },
+                            { label: "Remove", icon: Trash2, danger: true, onSelect: () => removePeople([p]) },
                           ])
                         }
-                        className={clsx("flex w-full items-center gap-3 rounded-[11px] px-2.5 py-2 text-left transition-colors", on ? "bg-accent-soft" : nav.active === p.id ? "bg-hover" : "hover:bg-hover")}
+                        className={clsx("flex w-full items-center gap-3 rounded-[11px] px-2.5 py-2 text-left transition-colors", nav.selected.has(p.id) ? "bg-accent-soft/60 shadow-[inset_0_0_0_1px_var(--c-accent)]" : on ? "bg-accent-soft" : nav.active === p.id ? "bg-hover" : "hover:bg-hover")}
                       >
                         <Avatar name={p.data.name} size={36} />
                         <div className="min-w-0 flex-1">
@@ -242,14 +247,23 @@ export default function People() {
           </motion.div>
         </div>
       </div>
+      <BulkBar count={several.length} total={shown.length} onAll={nav.selectAll} onClear={nav.clear}>
+        {numbers.length > 0 && (
+          <Button size="sm" variant="ghost" icon={Copy} onClick={() => (bridge.clipboard.write(numbers.map((p) => `${p.data.name}: ${p.data.phone}`).join("\n")), toast(`Copied ${plural(numbers.length, "number")}`), nav.clear())}>
+            Copy the numbers
+          </Button>
+        )}
+        <Button size="sm" variant="ghost" icon={Trash2} className="text-danger" onClick={() => (removePeople(several), nav.clear())}>
+          Remove
+        </Button>
+      </BulkBar>
     </div>
   );
 }
 
-function removePerson(p: Rec<"person">) {
-  const before = useRecords.getState().byId[p.id];
-  useRecords.getState().remove(p.id);
-  toast(`${p.data.name} removed`, { action: { label: "Undo", run: () => before && useRecords.getState().restore(before) } });
+function removePeople(list: Rec<"person">[]) {
+  const what = list.length === 1 ? list[0].data.name : plural(list.length, "person", "people");
+  toast.undo(`${what} removed`, removeAll(list));
 }
 
 function DateRow({ d }: { d: DateInfo }) {

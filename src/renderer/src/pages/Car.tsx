@@ -9,14 +9,16 @@ import { AlertTriangle, CarFront, Droplets, FileCheck2, Fuel, Gauge, Pencil, Plu
 import { carSpend, currentPapers, fuelEconomy, groupNumber, isoDate, latestOdometer, paperStatus, serviceDue, type CarLogType, type Rec } from "@myapp/core";
 import { Button, Card, CardTitle, Empty, IconButton, ProgressRing, Segmented, Stat, Tag, toast, useContextMenu } from "@/components/ui";
 import { ColumnChart, Legend, LineChart } from "@/components/charts";
+import { BulkBar } from "@/components/BulkBar";
 import { useList } from "@/store/records";
+import { undoAll } from "@/lib/bulk";
 import { useSettings } from "@/store/settings";
 import { edit } from "@/store/ui";
 import { economySeries, logTitle, monthlyCarSpend, removeCar, removeCarLog } from "@/lib/car";
 import { shiftMonth } from "@/lib/money";
 import { confirmDialog } from "@/components/ui";
 import { useListNav } from "@/lib/listNav";
-import { dayWord, money, MONTHS_SHORT, shortDate } from "@/lib/format";
+import { dayWord, money, MONTHS_SHORT, plural, shortDate } from "@/lib/format";
 import { rise } from "@/theme/motion";
 
 type Tab = CarLogType | "all";
@@ -53,12 +55,14 @@ export default function CarPage() {
   const nav = useListNav(shown, {
     selector: (id) => `[data-log="${id}"]`,
     onOpen: (l) => edit("car_log", l),
-    onDelete: (l) => l.forEach(removeLog),
+    onDelete: removeLogs,
     onNew: () => car && edit("car_log", null, { car_id: car.id, type: tab === "all" ? "fuel" : tab }),
   });
-  function removeLog(l: Rec<"car_log">) {
-    const undo = removeCarLog(l);
-    toast(`${logTitle(l.data)} removed${l.data.money_id ? " (and from Money)" : ""}`, { action: { label: "Undo", run: undo } });
+  const several = shown.filter((l) => nav.selected.has(l.id));
+  const cost = several.reduce((n, l) => n + (l.data.amount || 0), 0);
+  function removeLogs(list: Rec<"car_log">[]) {
+    const what = list.length === 1 ? logTitle(list[0].data) : plural(list.length, "entry", "entries");
+    toast.undo(`${what} removed${list.some((l) => l.data.money_id) ? " (and from Money)" : ""}`, undoAll(list.map(removeCarLog)));
   }
   const deleteCar = async () => {
     if (!car) return;
@@ -278,10 +282,10 @@ export default function CarPage() {
                                 { label: "Edit", icon: Pencil, onSelect: () => edit("car_log", l) },
                                 ...(l.data.type === "paper" ? [{ label: "Renew", icon: RefreshCw, onSelect: () => edit("car_log", null, { car_id: car.id, type: "paper", renew: l }) }] : []),
                                 { type: "separator" as const },
-                                { label: "Remove", icon: Trash2, danger: true, onSelect: () => removeLog(l) },
+                                { label: "Remove", icon: Trash2, danger: true, onSelect: () => removeLogs([l]) },
                               ])
                             }
-                            className={clsx("flex items-center gap-3 rounded-[10px] px-2.5 py-2", nav.active === l.id ? "bg-hover" : "hover:bg-hover")}
+                            className={clsx("flex items-center gap-3 rounded-[10px] px-2.5 py-2", nav.selected.has(l.id) ? "bg-accent-soft/60" : nav.active === l.id ? "bg-hover" : "hover:bg-hover")}
                           >
                             <span className="grid h-8 w-8 shrink-0 place-items-center rounded-[9px] bg-surface2 text-text2 hairline">
                               <Icon size={15} />
@@ -306,6 +310,11 @@ export default function CarPage() {
           </div>
         </div>
       </div>
+      <BulkBar count={several.length} note={cost ? money(cost, currency) : undefined} total={shown.length} onAll={nav.selectAll} onClear={nav.clear}>
+        <Button size="sm" variant="ghost" icon={Trash2} className="text-danger" onClick={() => (removeLogs(several), nav.clear())}>
+          Remove
+        </Button>
+      </BulkBar>
     </div>
   );
 }
