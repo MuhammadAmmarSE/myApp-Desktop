@@ -7,7 +7,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import clsx from "clsx";
 import { ArrowRight, Bot, Check, CornerDownLeft, History, Mic, NotebookPen, PencilLine, RotateCcw, Sparkles, Trash2, Undo2, X } from "lucide-react";
-import { actionToRecords, captureRecords, nextPotColor, saveActions, spokenAnswer, type Action, type Found, type PersonRef } from "@myapp/core";
+import { actionToRecords, captureRecords, nextPotColor, saveActions, spokenAnswer, wantsBrief, type Action, type Found, type PersonRef } from "@myapp/core";
 import { Button, Card, CardTitle, Chip, Empty, IconButton, Kbd, Page, Textarea, toast } from "@/components/ui";
 import { Orb, type OrbState } from "@/components/orb/Orb";
 import { useList, useRecords } from "@/store/records";
@@ -27,6 +27,7 @@ import { layerOpen } from "@/lib/layers";
 import { ago } from "@/lib/format";
 import { ease, rise } from "@/theme/motion";
 import { useListen } from "@/lib/listen";
+import { openBrief } from "@/lib/brief";
 import { speak, useSpeaking } from "@/lib/speech";
 import { MicButton, MicLevel } from "@/components/assistant/Voice";
 
@@ -145,6 +146,14 @@ export default function Capture() {
 
   const ask = async (input = text.trim()) => {
     if (!input || phase === "thinking") return;
+    // "brief me" needs no AI (nor the server): the briefing is made here, and read aloud when you
+    // asked by voice
+    if (wantsBrief(input)) {
+      setText("");
+      openBrief({ aloud: spoken.current });
+      spoken.current = false;
+      return;
+    }
     asked.current = input;
     changes.current = 0;
     setPhase("thinking");

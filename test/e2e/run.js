@@ -858,6 +858,55 @@ async function scenario(name, fn, always = false) {
     await until("both forgotten on the server", async () => !(await live("memory")).some((r) => r.id === chai.id || r.id === trip.id));
   });
 
+  await scenario("brief: Today opens the briefing made from the records; read aloud, a part left out everywhere, a line opens its plan; the palette and Capture bring it up without the AI", async () => {
+    await go("/");
+    await win.getByRole("button", { name: "Brief me" }).click();
+    const box = win.getByRole("dialog", { name: "Your briefing" });
+    await box.getByText("Renew the gym membership").waitFor();
+    // the parts it has, in the order they're told
+    const heads = () => box.locator("h3").allTextContents();
+    const order = ["Today", "Late and waiting", "Renewals", "Money", "Coming up", "Work", "Practice and words"];
+    const first = await heads();
+    if (JSON.stringify(first) !== JSON.stringify(order.filter((x) => first.includes(x))) || !first.includes("Coming up") || !first.includes("Money")) throw new Error(`parts: ${first.join(", ")}`);
+    if (process.env.E2E_SHOTS) await win.screenshot({ path: path.join(OUT, "brief.png") });
+    // read aloud through the server, then stopped
+    const log = path.join(workdir, "voice.log");
+    if (fs.existsSync(log)) fs.unlinkSync(log);
+    await box.getByRole("button", { name: "Read aloud" }).click();
+    await box.getByRole("button", { name: "Stop" }).waitFor();
+    const said = await until("read aloud through the server", async () => fs.existsSync(log) && fs.readFileSync(log, "utf8"));
+    if (!/^speak \S+ (\w+, here's|Here's) your \w+day\. .*Waiting on you: Renew the gym membership/.test(said)) throw new Error(`said: ${said}`);
+    await box.getByRole("button", { name: "Stop" }).click();
+    await box.getByRole("button", { name: "Read aloud" }).waitFor();
+    // money left out: gone here, and kept in About you for every device
+    await box.getByRole("button", { name: "Choose what's in it" }).click();
+    await box.getByRole("button", { name: "Money", exact: true }).click();
+    await until("money left out on the server", async () => (await live("profile")).some((r) => JSON.stringify(r.data.brief_skip) === '["money"]'));
+    if ((await heads()).includes("Money")) throw new Error("money is still told");
+    await box.getByRole("button", { name: "Money", exact: true }).click();
+    await until("money back on the server", async () => (await live("profile")).some((r) => JSON.stringify(r.data.brief_skip) === "[]"));
+    // a line opens what it's about
+    await box.getByRole("button", { name: /^Dentist/ }).click();
+    await box.waitFor({ state: "detached" });
+    await until("the plan in its editor", async () => (await win.getByRole("dialog").locator("input").evaluateAll((els) => els.map((e) => e.value))).includes("Dentist"));
+    await win.keyboard.press("Escape");
+    await win.getByRole("dialog").waitFor({ state: "detached" });
+    // Ctrl+K, and Capture in Roman Urdu
+    await win.keyboard.press("Control+k");
+    const palette = win.getByRole("dialog", { name: "Search everything" });
+    await palette.getByLabel("Search", { exact: true }).fill("brief me");
+    await palette.getByText("Brief me", { exact: true }).waitFor();
+    await win.keyboard.press("Enter");
+    await box.waitFor();
+    await palette.waitFor({ state: "detached" });
+    await win.keyboard.press("Escape");
+    await box.waitFor({ state: "detached" });
+    await go(`/capture?text=${encodeURIComponent("Aaj ka din batao")}&go=1`);
+    await box.waitFor();
+    await win.keyboard.press("Escape");
+    await box.waitFor({ state: "detached" });
+  });
+
   await scenario("nudges: the app's own check finds a to-do past its day; a reminder the assistant sets is saved by itself, waits on Today, is snoozed, done, and cleared", async () => {
     // no quiet hours (the run may be at any hour), and the assistant's reminders save by themselves
     await go("/settings?section=nudges");

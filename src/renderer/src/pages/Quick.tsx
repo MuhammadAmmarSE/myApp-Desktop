@@ -8,7 +8,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import clsx from "clsx";
 import { ArrowRight, Check, CornerDownLeft, ExternalLink, NotebookPen, RotateCcw, Sparkles, X } from "lucide-react";
-import { captureGetter, saveActions, type Action, type CaptureRecord, type Found, type PersonRef, type Relation } from "@myapp/core";
+import { captureGetter, saveActions, wantsBrief, type Action, type CaptureRecord, type Found, type PersonRef, type Relation } from "@myapp/core";
 import type { Draft, QuickContext } from "@shared/ipc";
 import { Button, Kbd, Spin } from "@/components/ui";
 import { Orb, type OrbState } from "@/components/orb/Orb";
@@ -101,6 +101,11 @@ export default function Quick() {
   const ask = async () => {
     const t = text.trim();
     if (!t || phase === "thinking") return;
+    // "brief me": the main window has the records, so it's shown (and can be read) there
+    if (wantsBrief(t)) {
+      bridge.quick.toMain({ type: "navigate", to: `/capture?text=${encodeURIComponent(t)}&go=1` });
+      return reset();
+    }
     setPhase("thinking");
     setError("");
     try {

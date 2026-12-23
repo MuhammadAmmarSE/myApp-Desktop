@@ -1622,4 +1622,127 @@ ok("about you: morning nudges move with your day, quiet hours follow it, work ho
   assert.deepStrictEqual(ch.change.set, { reply: "short", work_start: "12:00", work_days: "mon-fri" });
   assert.strictEqual(c.describeRecord("profile", p).detail, "Short answers · day noon – 1 am · works noon – midnight, Monday to Friday");
 });
+ok("brief me: today first, then what's late, renewals, money, what's coming, work; only what's there", () => {
+  const today = "2026-12-23"; // a Wednesday
+  const now = c.toEpoch(today, "15:00");
+  const world = {
+    event: [
+      { id: "e1", data: { title: "Dentist", date: today, time: "16:30", place: "City clinic" } },
+      { id: "e2", data: { title: "Breakfast", date: today, time: "09:00" } }, // over
+      { id: "e3", data: { title: "Dinner with the family", date: "2026-12-24", time: "19:00", place: "Home" } },
+      { id: "e4", data: { title: "Conference", date: "2027-01-20", time: null } }, // too far
+    ],
+    reminder: [
+      { id: "r1", data: { text: "Call the bank", at: c.toEpoch(today, "14:00"), done: false } }, // its time passed
+      { id: "r2", data: { text: "Old one", at: c.toEpoch(today, "18:00"), done: true } },
+    ],
+    todo: [
+      { id: "t1", data: { title: "Pay the school fee", due: today, done: false } },
+      { id: "t2", data: { title: "Order the parts", due: today, done: false, priority: "high" } },
+      { id: "t3", data: { title: "Renew the gym membership", due: "2026-12-20", done: false } },
+      { id: "t4", data: { title: "Buy a gift", due: "2026-12-24", done: false } },
+      { id: "t5", data: { title: "Someday", due: null, done: false } },
+      { id: "t6", data: { title: "Finished", due: today, done: true } },
+    ],
+    item: [
+      { id: "i1", data: { name: "Milk", mode: "store", today: true, done: false } },
+      { id: "i2", data: { name: "Bread", mode: "store", today: true, done: false } },
+      { id: "i3", data: { name: "Eggs", mode: "store", today: false, done: false } },
+    ],
+    person: [{ id: "p1", data: { name: "Sara" } }],
+    date: [
+      { id: "d1", data: { title: "Birthday", kind: "birthday", person_id: "p1", month: 12, day: 30, year: 2023 } },
+      { id: "d2", data: { title: "Anniversary", kind: "anniversary", month: 3, day: 1 } }, // too far
+    ],
+    domain: [{ id: "dm1", data: { name: "example.com", expires_on: "2026-12-28" } }],
+    money: [{ id: "m1", data: { type: "expense", amount: 45000, currency: "PKR", category: "Rent", note: "Rent", date: "2026-11-25", recurring: "monthly" } }],
+    project: [{ id: "pr1", data: { name: "Clinic app", status: "active", due: "2026-12-25" } }],
+  };
+  const b = c.brief(world, { today, now, currency: "PKR", name: "Sam Lee" });
+  assert.deepStrictEqual(b.sections.map((s) => s.part), ["today", "late", "renewals", "money", "coming", "work"]);
+  const of = (part) => b.sections.find((s) => s.part === part).lines.map((l) => [l.title, l.detail].filter(Boolean).join(" | "));
+  assert.deepStrictEqual(of("today"), ["Call the bank | Was at 2pm", "Dentist | 4:30pm · City clinic", "Order the parts | Important", "Pay the school fee", "2 things to buy | Milk, Bread"]);
+  assert.deepStrictEqual(of("late"), ["Renew the gym membership | 3 days late"]);
+  assert.deepStrictEqual(of("coming"), ["Dinner with the family | Tomorrow · 7pm · Home", "Buy a gift | Tomorrow", "Birthday | Wed 30 Dec · Sara · turns 3"]);
+  assert.deepStrictEqual(b.sections[0].lines[1].open, { to: "plans", id: "e1" }, "a plan opens itself");
+  assert.strictEqual(
+    b.spoken,
+    "Sam, here's your Wednesday. Today: Call the bank, which was for 2 pm; Dentist at 4:30 pm; 2 to-dos: Order the parts and Pay the school fee; 2 things to buy: Milk and Bread. Waiting on you: Renew the gym membership, 3 days late. To renew: example.com expires in 5 days. Money: Rent bill due in 2 days, 45,000 rupees. Coming up: Dinner with the family tomorrow at 7 pm; Buy a gift tomorrow; Birthday on Wednesday 30 December, Sara, turns 3. Work: Clinic app is due in 2 days."
+  );
+  // the parts you chose
+  const some = c.brief(world, { today, now, currency: "PKR", parts: ["today", "coming"] });
+  assert.deepStrictEqual(some.sections.map((s) => s.part), ["today", "coming"]);
+  assert.ok(!/gym|example|Rent|Clinic/.test(some.spoken));
+  // the owner's clock, not this machine's (the server's): 15:00 here is 23:30 there, so the
+  // dentist is over and a reminder falls on their day
+  const there = c.brief(world, { today, now, currency: "PKR", parts: ["today"], local: () => ({ date: today, time: "23:30" }) });
+  assert.ok(!there.sections[0].lines.some((l) => l.title === "Dentist"));
+  const lines = c.briefLines(b);
+  assert.strictEqual(lines[1], "- Today: Dentist (4:30pm · City clinic) [ids e1]");
+});
+
+ok("brief me: an empty day says so, nothing is made up; today's birthday comes first; what the assistant set", () => {
+  const today = "2026-12-23";
+  const now = c.toEpoch(today, "15:00");
+  const none = c.brief({}, { today, now, currency: "PKR", name: "Sam" });
+  assert.strictEqual(none.nothing, true);
+  assert.deepStrictEqual(none.sections, []);
+  assert.strictEqual(none.spoken, "Nothing pressing, Sam. Nothing planned or due today, and nothing late or coming up.");
+  assert.strictEqual(c.brief({}, { today, now, currency: "PKR", parts: ["money"] }).spoken, "Nothing pressing. Nothing in the parts you chose.");
+  // today is clear, something is coming: both are said
+  const world = { event: [{ id: "e1", data: { title: "Trip", date: "2026-12-26", time: null } }] };
+  const b = c.brief(world, { today, now, currency: "PKR" });
+  assert.strictEqual(b.spoken, "Here's your Wednesday. Nothing planned or due today. Coming up: Trip on Saturday.");
+  assert.deepStrictEqual(c.briefLines(b), ["- Today: nothing planned or due today", "- Coming up: Trip (Saturday · All day) [ids e1]"]);
+  // a birthday today is today's, once; with today left out it's told under what's coming
+  const bday = { date: [{ id: "d1", data: { title: "Mum's birthday", kind: "birthday", month: 12, day: 23 } }], todo: [{ id: "t1", data: { title: "Post the form", due: today, done: false } }] };
+  assert.deepStrictEqual(c.brief(bday, { today, now, currency: "PKR" }).sections.map((s) => [s.part, s.lines.map((l) => l.title)]), [["today", ["Mum's birthday", "Post the form"]]]);
+  assert.deepStrictEqual(c.brief(bday, { today, now, currency: "PKR", parts: ["coming"] }).sections.map((s) => s.part), ["coming"]);
+  // the assistant's own nudge once its time has come, in its words; the app's nudges are the same
+  // records again, so they aren't told; a password in one is never said
+  const n = (id, data) => ({ id, data: { text: id, kind: "reminder", due_at: now - 1000, priority: "normal", status: "pending", created_by: "assistant", ...data } });
+  const withNudges = { ...bday, nudge: [n("Ask about the visa", {}), n("later", { due_at: now + 9e6 }), n("done", { status: "done" }), n("Bring the stamp for the form", { related_ids: ["t1"] }), n("app", { created_by: "app" }), n("The wifi password is hunter22", {})] };
+  const late = c.brief(withNudges, { today, now, currency: "PKR" }).sections.find((s) => s.part === "late");
+  assert.deepStrictEqual(late.lines.map((l) => l.title), ["Ask about the visa", "Bring the stamp for the form", "The wifi password is [hidden]"]);
+});
+
+ok("brief me: said aloud it stays short, fewer things first and then fewer parts", () => {
+  const today = "2026-12-23";
+  const now = c.toEpoch(today, "08:00");
+  const long = "A rather long title that goes on about everything there is to do with it";
+  const world = {
+    event: Array.from({ length: 12 }, (_, i) => ({ id: `e${i}`, data: { title: `${long} ${i}`, date: i < 6 ? today : "2026-12-25", time: `${String(9 + i).padStart(2, "0")}:00` } })),
+    todo: Array.from({ length: 20 }, (_, i) => ({ id: `t${i}`, data: { title: `${long} ${i}`, due: i % 2 ? today : "2026-12-01", done: false } })),
+    domain: Array.from({ length: 6 }, (_, i) => ({ id: `d${i}`, data: { name: `a-very-long-domain-name-number-${i}.example.com`, expires_on: "2026-12-28" } })),
+    project: Array.from({ length: 5 }, (_, i) => ({ id: `p${i}`, data: { name: `${long} ${i}`, status: "active", due: today } })),
+  };
+  const b = c.brief(world, { today, now, currency: "PKR" });
+  assert.ok(b.spoken.length <= c.BRIEF_SPOKEN_MAX, String(b.spoken.length));
+  assert.ok(/^Here's your Wednesday\. Today: /.test(b.spoken) && /and \d+ more/.test(b.spoken), b.spoken);
+  assert.strictEqual(b.sections[0].lines.length, 16, "the screen has all of it");
+  assert.strictEqual(c.briefLines(b).filter((l) => l.startsWith("- Today:")).length, 7);
+  assert.strictEqual(c.speakable("Rs 45,000 · −Rs 1,200.50 left"), "45,000 rupees, minus 1,200.50 rupees left");
+});
+
+ok("brief me: the parts you leave out are kept in About you, and the assistant can change them", () => {
+  assert.deepStrictEqual(c.briefParts(null), [...c.BRIEF_PARTS]);
+  assert.deepStrictEqual(c.briefParts({ brief_skip: ["money", "nonsense"] }), c.BRIEF_PARTS.filter((x) => x !== "money"));
+  assert.deepStrictEqual(c.briefSkip({ brief_skip: ["money"] }, "work", false), ["money", "work"]);
+  assert.deepStrictEqual(c.briefSkip({ brief_skip: ["money", "work"] }, "money", true), ["work"]);
+  const one = { brief_skip: c.BRIEF_PARTS.filter((x) => x !== "today") };
+  assert.deepStrictEqual(c.briefSkip(one, "today", false), one.brief_skip, "the last one stays");
+  const get = (id) => (id === c.PROFILE_ID ? { kind: "profile", data: { name: "Sam" } } : null);
+  const ch = c.cleanChange({ op: "update", kind: "profile", id: c.PROFILE_ID, set: { brief_skip: ["Learning", "money"] } }, { today: "2026-12-23", get });
+  assert.deepStrictEqual(ch.change.set, { brief_skip: ["money", "learning"] });
+  assert.ok(c.cleanChange({ op: "update", kind: "profile", id: c.PROFILE_ID, set: { brief_skip: ["weather"] } }, { today: "2026-12-23", get }).error);
+  assert.strictEqual(c.describeRecord("profile", { brief_skip: ["money", "learning"] }).detail, "briefing without money, practice");
+  assert.ok(c.describeKinds().includes("brief_skip (list of today|late|"));
+});
+
+ok("brief me: asked for in English, Roman Urdu and Urdu; anything more is for the AI", () => {
+  for (const t of ["Brief me", "Briefing", "brief me.", "Hey app, brief me please", "Give me my briefing", "What's my day?", "what’s on today", "How does my day look?", "Catch me up", "What do I have today?", "aaj ka din batao", "Aaj kya karna hai?", "mujhe brief karo", "mera din kaisa hai", "آج کا دن بتاؤ", "آج کیا کرنا ہے؟", "مجھے بریف کرو"])
+    assert.ok(c.wantsBrief(t), t);
+  for (const t of ["", null, "brief me on the clinic project", "what's on today's list for Ali", "today", "aaj doodh lana hai", "What's my balance", "write a brief for the client", "add dentist today at 4", "آج دودھ لانا ہے", "what's on tomorrow"])
+    assert.ok(!c.wantsBrief(t), String(t));
+});
 console.log(`core: ${n} checks passed`);

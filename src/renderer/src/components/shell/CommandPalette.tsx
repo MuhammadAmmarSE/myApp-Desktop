@@ -41,6 +41,7 @@ import {
 } from "lucide-react";
 import { groupNumber, search, type Kind } from "@myapp/core";
 import { talk } from "@/lib/talk";
+import { openBrief } from "@/lib/brief";
 import { commands, GROUP_ORDER, GROUP_WORD, recordEntries, type Entry, type Open } from "@/lib/searchIndex";
 import { bridge, modKey } from "@/lib/bridge";
 import { navigate } from "@/lib/router";
@@ -98,6 +99,7 @@ export function runOpen(open: Open, opts: { shift?: boolean } = {}) {
     toast(open.say);
   } else if ("run" in open) {
     if (open.run === "sync") void syncNow().then((ok) => (ok ? toast.success("Up to date") : toast.error("Couldn't sync right now")));
+    if (open.run === "brief") openBrief();
     if (open.run === "quick") bridge.quick.open();
     if (open.run === "talk") talk();
     if (open.run === "capture") navigate("/capture");

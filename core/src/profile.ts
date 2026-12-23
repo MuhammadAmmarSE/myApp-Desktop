@@ -3,7 +3,7 @@
 // its "morning" nudges after noon) and quiet hours can follow it (from the end of your day to its
 // start). Everything here is optional: with nothing set, the app behaves as it always has.
 import { isValidTime } from "./dates";
-import { PROFILE_ID, type ProfileData, type WorkDays } from "./kinds";
+import { BRIEF_PARTS, PROFILE_ID, type BriefPart, type ProfileData, type WorkDays } from "./kinds";
 import type { NudgeSettings } from "./nudges";
 
 type R = { id: string; kind: string; data: any; deleted?: unknown };
@@ -77,6 +77,8 @@ export function workingAt(p: ProfileData | null | undefined, weekday: number, at
   return m < b && days.includes((weekday + 6) % 7);
 }
 
+const PART_WORD: Record<BriefPart, string> = { today: "today", late: "what's late", renewals: "renewals", money: "money", coming: "what's coming", work: "work", learning: "practice" };
+
 // one line for lists and cards: "Short answers · day 12 pm – 1 am · works noon – midnight"
 export function profileSummary(p: ProfileData | null | undefined): string {
   if (!p) return "";
@@ -90,6 +92,8 @@ export function profileSummary(p: ProfileData | null | undefined): string {
   const we = time(p.work_end);
   if (ws && we) parts.push(`works ${clockWords(ws)} – ${clockWords(we)}${p.work_days && p.work_days !== "all" ? `, ${WORK_DAYS_WORD[p.work_days]}` : ""}`);
   if (p.city) parts.push(p.city);
+  const left = BRIEF_PARTS.filter((x) => (p.brief_skip || []).includes(x));
+  if (left.length) parts.push(`briefing without ${left.map((x) => PART_WORD[x]).join(", ")}`);
   return parts.join(" · ");
 }
 

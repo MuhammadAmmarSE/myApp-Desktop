@@ -20,7 +20,7 @@ export type AttentionArea = "todo" | "bill" | "renewal" | "car" | "thing" | "dat
 
 // Where an item leads. Each app turns it into its own route (the phone's /car, the computer's #/car).
 export interface AttentionOpen {
-  to: "todos" | "money" | "work" | "project" | "car" | "things" | "dates" | "owed" | "fund" | "interests" | "review" | "notes";
+  to: "todos" | "money" | "work" | "project" | "car" | "things" | "dates" | "owed" | "fund" | "interests" | "review" | "notes" | "plans" | "lists" | "nudges";
   id?: string;
   tab?: string; // work: "domains" or "servers"; todos: "late"
 }

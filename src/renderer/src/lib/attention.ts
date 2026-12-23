@@ -23,7 +23,7 @@ const ICON: Record<AttentionArea, LucideIcon> = {
   inbox: Sparkles,
   spending: TrendingUp,
 };
-export const attentionIcon = (it: AttentionItem): LucideIcon => (it.area === "spending" && it.tone === "success" ? TrendingDown : ICON[it.area]);
+export const attentionIcon = (it: { area: AttentionArea; tone: string }): LucideIcon => (it.area === "spending" && it.tone === "success" ? TrendingDown : ICON[it.area]);
 
 // the car's name before its papers; how late beside a to-do; how long a timer has run
 export function attentionText(it: AttentionItem): string {
@@ -47,6 +47,8 @@ export function attentionHref(o: AttentionOpen): string {
       return o.id ? `/funds/${o.id}` : "/money";
     case "dates":
       return "/people";
+    case "plans":
+      return "/calendar";
     case "review":
       return "/interests?tab=words";
     default:
@@ -54,8 +56,8 @@ export function attentionHref(o: AttentionOpen): string {
   }
 }
 
-// The ranked list for Today. `skip`: records the nudge card already shows.
-export function useAttention(today: string, now: number, currency: string, online: boolean, skip?: string[]): Attention {
+// every record what needs attention (and the briefing) reads
+export function useAttentionWorld() {
   const todo = useList("todo");
   const money = useList("money");
   const date = useList("date");
@@ -76,14 +78,16 @@ export function useAttention(today: string, now: number, currency: string, onlin
   const practice = useList("practice");
   const word = useList("word");
   const note = useList("note");
+  return useMemo(
+    () => ({ todo, money, date, person, event, reminder, car, car_log, thing, domain, server, owed, fund, item, project, work_log, interest, practice, word, note }),
+    [todo, money, date, person, event, reminder, car, car_log, thing, domain, server, owed, fund, item, project, work_log, interest, practice, word, note],
+  );
+}
+
+// The ranked list for Today. `skip`: records the nudge card already shows.
+export function useAttention(today: string, now: number, currency: string, online: boolean, skip?: string[]): Attention {
+  const world = useAttentionWorld();
   const skipKey = (skip || []).join(",");
   const minute = Math.floor(now / 60000) * 60000;
-  return useMemo(
-    () =>
-      attention(
-        { todo, money, date, person, event, reminder, car, car_log, thing, domain, server, owed, fund, item, project, work_log, interest, practice, word, note },
-        { today, now: minute, currency, online, skip: skipKey ? skipKey.split(",") : [] },
-      ),
-    [todo, money, date, person, event, reminder, car, car_log, thing, domain, server, owed, fund, item, project, work_log, interest, practice, word, note, today, minute, currency, online, skipKey],
-  );
+  return useMemo(() => attention(world, { today, now: minute, currency, online, skip: skipKey ? skipKey.split(",") : [] }), [world, today, minute, currency, online, skipKey]);
 }

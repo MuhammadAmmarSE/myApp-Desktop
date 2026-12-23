@@ -6,7 +6,7 @@
 import { cleanRule, cleanTags } from "./actions";
 import { isoDate, isoTime, isValidDate, isValidTime, toEpoch } from "./dates";
 import { dayWord, money, monthDay, time12 } from "./format";
-import { CAR_PAPERS, EXPENSE_CATEGORIES, INCOME_CATEGORIES, isKind, Kind, MAX_RECORD_BYTES, MEDIA_STATUSES, MEDIA_TYPES, MEMORY_TYPES, NUDGE_KINDS, PROJECT_STATUSES, RELATIONS, THING_CATEGORIES, WORK_DAYS, type ItemData, type MoneyData, type OwedData } from "./kinds";
+import { BRIEF_PARTS, CAR_PAPERS, EXPENSE_CATEGORIES, INCOME_CATEGORIES, isKind, Kind, MAX_RECORD_BYTES, MEDIA_STATUSES, MEDIA_TYPES, MEMORY_TYPES, NUDGE_KINDS, PROJECT_STATUSES, RELATIONS, THING_CATEGORIES, WORK_DAYS, type ItemData, type MoneyData, type OwedData } from "./kinds";
 import { owedSummary } from "./owed";
 import { POT_TYPE_META, POT_TYPES, cleanSplit, potMoveFor, ruleWords, splitTotal } from "./pots";
 import { itemsNote, qtyLabel, sharedFund } from "./purchase";
@@ -32,6 +32,7 @@ type FieldType =
   | "refs" // ids of any of your records: ["tod_..."] (ones that aren't there are left out)
   | { int: [number, number] }
   | { one: readonly string[] }
+  | { many: readonly string[] } // a list of any of these
   | { ref: Kind };
 
 export interface KindSpec {
@@ -213,7 +214,7 @@ export const KIND_SPECS: Record<Kind, KindSpec> = {
   },
   profile: {
     label: "About you",
-    fields: { name: "text", about: "long", city: "text", languages: "text", reply: one(["short", "normal", "detailed"]), day_start: "time", day_end: "time", work_start: "time", work_end: "time", work_days: one(WORK_DAYS) },
+    fields: { name: "text", about: "long", city: "text", languages: "text", reply: one(["short", "normal", "detailed"]), day_start: "time", day_end: "time", work_start: "time", work_end: "time", work_days: one(WORK_DAYS), brief_skip: { many: BRIEF_PARTS } },
     required: [],
   },
 };
@@ -224,6 +225,7 @@ export function describeKinds(): string {
     if (typeof t === "string")
       return t === "days" ? "days-before list like [7,1]" : t === "details" ? "[{label,value}]" : t === "split" ? "[{pot_id,amount}]" : t === "rule" ? "{kind:percent|fixed|fill,value}" : t === "refs" ? "list of record ids" : t;
     if ("one" in t) return t.one.join("|");
+    if ("many" in t) return `list of ${t.many.join("|")}`;
     if ("int" in t) return `${t.int[0]}-${t.int[1]}`;
     return `id of a ${t.ref}`;
   };
@@ -260,6 +262,12 @@ function cleanField(name: string, type: FieldType, v: unknown, ctx: { get: (id: 
     const s = typeof v === "string" ? v.trim().toLowerCase() : "";
     const hit = type.one.find((x) => x.toLowerCase() === s);
     return hit ? { value: hit } : { error: `${name} is one of ${type.one.join(", ")}` };
+  }
+  if (typeof type === "object" && "many" in type) {
+    if (!Array.isArray(v)) return { error: `${name} is a list of any of ${type.many.join(", ")}` };
+    const said = v.map((x) => oneLine(x, 40).toLowerCase());
+    const wrong = said.find((x) => !type.many.includes(x));
+    return wrong === undefined ? { value: type.many.filter((x) => said.includes(x)) } : { error: `${name} is a list of any of ${type.many.join(", ")}` };
   }
   if (typeof type === "object" && "int" in type) {
     const n = Math.round(num(v));

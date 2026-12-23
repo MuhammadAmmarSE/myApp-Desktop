@@ -38,6 +38,19 @@ export const FEATURES: Feature[] = [
     desktop: ["/"],
   },
   {
+    id: "brief",
+    name: "Brief me",
+    status: "built",
+    what: "A short briefing made only from your records: today's plans, reminders and to-dos, what's late or waiting on you, renewals, bills and loans, what's coming this week, work near its day, and practice. To read, or to hear aloud. It works offline.",
+    where: "Phone: Brief me under your name on Today, or Search → Brief me. Computer: Brief me on Today, or Ctrl/⌘ K → Brief me. By voice: ask the assistant to brief you.",
+    how: [
+      "Tap a line to open what it's about; Read aloud says the whole of it.",
+      "Choose what's in it leaves parts out (money, work…), on every device and when the assistant briefs you.",
+      'Say or type "brief me", "what\'s my day", or "aaj ka din batao" to the assistant or in Capture.',
+      "Nothing pressing is a real answer: it never fills an empty day.",
+    ],
+  },
+  {
     id: "capture",
     name: "Capture",
     status: "built",

@@ -45,7 +45,7 @@ const STATUS: Record<Run["status"], { label: string; tone: "accent" | "success" 
 };
 const live = (s?: Run["status"]) => s === "running" || s === "waiting";
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-const IDEAS = ["What's on today?", "How much did I spend this month?", "What's running in pm2?", "How much disk space is left?"];
+const IDEAS = ["Brief me", "How much did I spend this month?", "What's running in pm2?", "How much disk space is left?"];
 const CONNECTIONS = [
   ["server", "Server"],
   ["github", "GitHub"],

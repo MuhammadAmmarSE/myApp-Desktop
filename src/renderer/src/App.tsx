@@ -33,6 +33,7 @@ import { CommandPalette } from "@/components/shell/CommandPalette";
 import { ShortcutsHelp } from "@/components/shell/ShortcutsHelp";
 import { ApprovalsHost } from "@/components/shell/ApprovalsHost";
 import { IdentityHost } from "@/components/shell/IdentityHost";
+import { BriefHost } from "@/components/shell/BriefHost";
 import { EditorHost } from "@/components/forms/Editors";
 import { BrandMark } from "@/components/shell/BrandMark";
 import SignIn from "@/pages/SignIn";
@@ -241,6 +242,7 @@ function Shell() {
       </div>
       <CommandPalette />
       <ShortcutsHelp />
+      <BriefHost />
       <EditorHost />
       <ApprovalsHost />
       <IdentityHost />

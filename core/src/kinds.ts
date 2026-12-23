@@ -457,6 +457,9 @@ export type NudgeCategory = (typeof NUDGE_CATEGORIES)[number];
 export const PROFILE_ID = "profile_me"; // ids are 8 to 64 characters (the server checks)
 export const WORK_DAYS = ["mon-fri", "mon-sat", "sun-thu", "all"] as const;
 export type WorkDays = (typeof WORK_DAYS)[number];
+// the parts of a briefing ("Brief me"), in the order they're told
+export const BRIEF_PARTS = ["today", "late", "renewals", "money", "coming", "work", "learning"] as const;
+export type BriefPart = (typeof BRIEF_PARTS)[number];
 export interface ProfileData {
   name?: string; // what to call you
   about?: string; // a line or two: what you do, what matters
@@ -468,6 +471,7 @@ export interface ProfileData {
   work_start?: string | null; // HH:mm
   work_end?: string | null; // HH:mm (may be after midnight: 00:00)
   work_days?: WorkDays | null;
+  brief_skip?: BriefPart[] | null; // parts left out of your briefing (none: you hear all of them)
   [k: string]: unknown;
 }
 

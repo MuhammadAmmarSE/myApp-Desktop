@@ -187,6 +187,14 @@ main process (Node)                       screens (Chromium, sandboxed)
   assistant's briefing read. Six rows, then "Show N more"; practice waits on a busy day; what the
   nudge card shows isn't listed again.
 
+- **Brief me** (`components/shell/BriefHost.tsx`, `lib/brief.ts`) is core's `brief()`: today, late
+  and waiting, renewals, money, coming up, work, practice, from the records on this computer, with
+  no AI. One dialog for the whole app (`openBrief()`): from Today, the palette, and Capture or Quick
+  capture when that's all you asked (`wantsBrief`; Quick capture hands it to the main window, which
+  has the records). Asked by voice it's read aloud at once, and closing it stops the reading. A line
+  about one plan, to-do or reminder opens its editor, the rest their page. The parts left out are
+  `brief_skip` in About you. End to end in the "brief" scenario.
+
 ## Look and motion
 
 - Colours only from the theme (`--c-*` variables from core's themes; six themes, one light).

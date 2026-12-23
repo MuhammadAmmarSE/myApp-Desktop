@@ -13,7 +13,7 @@ export type Open =
   | { edit: EditKind; rec?: Rec | null; preset?: Record<string, unknown> }
   | { copy: string; rec: Rec<"clip"> }
   | { set: Record<string, unknown>; say: string }
-  | { run: "sync" | "quick" | "shortcuts" | "export" | "capture" | "talk" };
+  | { run: "sync" | "brief" | "quick" | "shortcuts" | "export" | "capture" | "talk" };
 
 export const GROUP_WORD: Record<Group, string> = {
   do: "Go to and do",
@@ -105,6 +105,7 @@ export function commands(mod = "Ctrl"): Entry[] {
     page("wishlist", "Wishlist", "/interests?tab=wishlist", "want buy one day gift"),
     page("assistant", "Assistant", "/assistant", "ai server github help chats", `${mod} 8`),
     page("settings", "Settings", "/settings", "preferences account theme background shortcuts", `${mod} ,`),
+    act("brief", "Brief me", "briefing my day today summary rundown read aloud aaj ka din batao kya hai", { run: "brief" }),
     act("capture", "Capture with AI", "tell ai add write quick", { run: "capture" }, "Action", `${mod} Shift C`),
     act("quick", "Quick capture window", "floating spotlight anywhere global", { run: "quick" }),
     act("talk", "Talk to the assistant", "voice speak say microphone mic dictate", { run: "talk" }),

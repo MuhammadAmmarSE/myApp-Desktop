@@ -18,6 +18,7 @@ import {
   Plus,
   ShoppingCart,
   Sparkles,
+  Volume2,
   Wallet,
   type LucideIcon,
 } from "lucide-react";
@@ -29,6 +30,7 @@ import { useList, useRecords } from "@/store/records";
 import { useSettings } from "@/store/settings";
 import { edit } from "@/store/ui";
 import { attentionHref, attentionIcon, attentionText, useAttention } from "@/lib/attention";
+import { openBrief } from "@/lib/brief";
 import { useDisplayName } from "@/lib/profile";
 import { useSync } from "@/store/sync";
 import { useFunds } from "@/lib/funds";
@@ -135,9 +137,15 @@ export default function Today() {
             {greeting(now.getHours())}
             {name ? `, ${name.split(" ")[0]}` : ""}
           </h1>
-          <p className="mt-1 text-[14px] text-text2" data-testid="brief">
-            {brief}
-          </p>
+          {/* the day in a line; the whole of it, to read or hear, a click away */}
+          <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
+            <p className="text-[14px] text-text2" data-testid="brief">
+              {brief}
+            </p>
+            <Button size="xs" icon={Volume2} onClick={() => openBrief()}>
+              Brief me
+            </Button>
+          </div>
         </div>
         <div className="text-right">
           <div className="font-display text-[40px] font-semibold leading-none tracking-[-0.03em] tnum">{time12(`${now.getHours()}:${now.getMinutes()}`)}</div>
