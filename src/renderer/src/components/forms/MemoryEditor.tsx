@@ -1,7 +1,7 @@
 // One thing the assistant should remember about you: what it is, what kind of thing (a preference,
 // a fact, a routine…), whether it's pinned (always in mind), until when it's true (for something
 // temporary), a word or two it's about, and from when. The records it's about (set when the
-// assistant proposed it) stay as they are. Saving one that nearly repeats a memory you have changes
+// assistant proposed it, or by adding it from someone's page: preset { about }) stay as they are. Saving one that nearly repeats a memory you have changes
 // that one instead (said before you save), so nothing is kept twice.
 import { useState } from "react";
 import { addDays, isoDate, MEMORY_TYPE_WORD, MEMORY_TYPES, memoryDuplicate, memoryMerged, memoryType, type MemoryData, type MemoryType, type Rec } from "@myapp/core";
@@ -9,7 +9,7 @@ import { Chip, DatePicker, Field, Input, Textarea, toast } from "@/components/ui
 import { useList, useRecords } from "@/store/records";
 import { ChipRow, Form, FormFooter, Row2, SwitchRow } from "./kit";
 
-export function MemoryForm({ rec, close }: { rec: Rec<"memory"> | null; close: () => void }) {
+export function MemoryForm({ rec, preset, close }: { rec: Rec<"memory"> | null; preset?: Record<string, any>; close: () => void }) {
   const all = useList("memory");
   const d: Partial<MemoryData> = rec?.data || {};
   const today = isoDate();
@@ -31,13 +31,19 @@ export function MemoryForm({ rec, close }: { rec: Rec<"memory"> | null; close: (
 
   const save = () => {
     if (!ok) return;
-    const data: MemoryData = { text: text.trim(), type, until: until || null, pinned, topic: topic.trim() || undefined, date: date || null, related_ids: d.related_ids };
+    const data: MemoryData = { text: text.trim(), type, until: until || null, pinned, topic: topic.trim() || undefined, date: date || null, related_ids: rec ? d.related_ids : preset?.about ? [preset.about] : undefined };
     const st = useRecords.getState();
     if (rec) {
       st.update<"memory">(rec.id, data);
       toast.success("Saved");
     } else if (dup?.same) {
-      toast("You have this already");
+      // kept already: from someone's page, it is now about them too
+      const was = dup.memory.data.related_ids || [];
+      if (!preset?.about || was.includes(preset.about)) toast("You have this already");
+      else {
+        st.update<"memory">(dup.memory.id, { related_ids: [...was, preset.about] });
+        toast.success("Saved");
+      }
     } else if (dup) {
       const was = dup.memory.data;
       st.update<"memory">(dup.memory.id, memoryMerged(was, data));
@@ -59,7 +65,7 @@ export function MemoryForm({ rec, close }: { rec: Rec<"memory"> | null; close: (
   return (
     <Form footer={<FormFooter ok={ok} onSave={save} onCancel={close} onDelete={forget} deleteLabel="Forget" saveLabel={!rec && dup && !dup.same ? "Change that one" : "Save"} />}>
       <Field label="What to remember" hint={dupWords}>
-        <Textarea value={text} onChange={setText} placeholder="e.g. I work from home on Fridays" minRows={2} autoFocus />
+        <Textarea value={text} onChange={setText} placeholder={preset?.name ? `Something about ${preset.name} worth remembering` : "e.g. I work from home on Fridays"} minRows={2} autoFocus />
       </Field>
       <Field label="What kind" hint={MEMORY_TYPE_WORD[type].hint}>
         <ChipRow options={MEMORY_TYPES.map((t) => ({ value: t, label: MEMORY_TYPE_WORD[t].name }))} value={type} onChange={setType} />

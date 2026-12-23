@@ -32,7 +32,7 @@ import {
   Wallet,
   type LucideIcon,
 } from "lucide-react";
-import { addMonths, isoDate, minutesInWords, projectOwed, projectStats, renewal, renewalsDue, workSummary, daysWord, type Rec } from "@myapp/core";
+import { addMonths, clientSummary, isoDate, minutesInWords, projectOwed, projectStats, renewal, renewalsDue, workSummary, daysWord, type Rec } from "@myapp/core";
 import { Button, Card, CardTitle, Chip, Empty, Input, Menu, Segmented, Stat, Tag, toast, useContextMenu } from "@/components/ui";
 import { ColumnChart, Legend } from "@/components/charts";
 import { BulkBar } from "@/components/BulkBar";
@@ -273,11 +273,11 @@ export default function Work() {
           </div>
           <div>
             <div className="text-text3">{owed ? "Owed" : "Paid"}</div>
-            <div className={clsx("font-semibold tnum", owed && owed.owed > 0 && "text-warn")}>{owed ? (owed.owed > 0 ? money(owed.owed, currency) : "Nothing") : s.paid ? money(s.paid, currency) : "—"}</div>
+            <div className={clsx("font-semibold tnum", owed && owed.owed > 0 && "text-warn")}>{owed ? (owed.owed > 0 ? money(owed.owed, p.data.currency || currency) : "Nothing") : s.paid ? money(s.paid, p.data.currency || currency) : "—"}</div>
           </div>
         </div>
         {owed && owed.worth > 0 && (
-          <div className="h-1.5 overflow-hidden rounded-full bg-[var(--viz-grid)]" title={`${money(owed.paid, currency)} paid of ${money(owed.worth, currency)}`}>
+          <div className="h-1.5 overflow-hidden rounded-full bg-[var(--viz-grid)]" title={`${money(owed.paid, p.data.currency || currency)} paid of ${money(owed.worth, p.data.currency || currency)}`}>
             <motion.div initial={{ width: 0 }} animate={{ width: `${Math.min(1, owed.paid / owed.worth) * 100}%` }} transition={{ duration: 0.6, ease: [0, 0, 0.2, 1] }} className="h-full rounded-full bg-[var(--c-success)]" />
           </div>
         )}
@@ -386,8 +386,8 @@ export default function Work() {
           {shownClients.map((c) => {
             const mine = projects.filter((p) => p.data.client_id === c.id);
             const minutes = mine.reduce((m, p) => m + projectStats(logs, p.id, today).minutes, 0);
-            const owed = mine.reduce((m, p) => m + (projectOwed(p.data, logs, p.id)?.owed || 0), 0);
-            const going = mine.filter((p) => p.data.status !== "done").length;
+            // a figure for each currency: rupees are never added to dollars
+            const { owed, going } = clientSummary(c.id, { project: projects, work_log: logs }, today, currency);
             return (
               <tr key={c.id} data-client={c.id} onClick={() => edit("client", c)} onContextMenu={(e) => ctx(e, clientMenu(c))} className="cursor-pointer border-t border-line/60 hover:bg-hover">
                 <td className="px-4 py-2.5">
@@ -416,7 +416,7 @@ export default function Work() {
                 </td>
                 <td className="px-2 py-2.5 text-right tnum">{going ? `${going} going` : mine.length ? `${mine.length} done` : "—"}</td>
                 <td className="px-2 py-2.5 text-right tnum">{minutes ? minutesShort(minutes) : "—"}</td>
-                <td className={clsx("px-4 py-2.5 text-right font-medium tnum", owed > 0 && "text-warn")}>{owed > 0 ? money(owed, currency) : "—"}</td>
+                <td className={clsx("px-4 py-2.5 text-right font-medium tnum", owed.length > 0 && "text-warn")}>{owed.length ? owed.map((o) => money(o.amount, o.currency)).join(" + ") : "—"}</td>
               </tr>
             );
           })}

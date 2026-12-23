@@ -6,23 +6,25 @@ import { useEffect, useMemo, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import clsx from "clsx";
 import { ArrowDownLeft, ArrowUpRight, Banknote, CalendarRange, ChevronLeft, ChevronRight, Copy, Download, Filter, Gauge, HandCoins, Pencil, PiggyBank, Plus, Receipt, Repeat, Search, Trash2, TrendingDown, TrendingUp, Wallet, X } from "lucide-react";
-import { flowMoved, inHand, isoDate, monthJobs, owedFlow, monthTotals, owedLine, ownMoney, potStanding, POT_503020, POT_STARTERS, type Rec } from "@myapp/core";
+import { flowMoved, inHand, isoDate, monthJobs, owedFlow, monthTotals, ownMoney, potStanding, POT_503020, POT_STARTERS, type Rec } from "@myapp/core";
 import { createPot, potVar, usePots } from "@/lib/pots";
 import { JobsBar, PotMark, PotMeter, POT_ICON } from "@/components/forms/PotEditors";
 import { moveOntoFund, useFunds } from "@/lib/funds";
 import { FundLine } from "@/components/funds/FundLine";
+import { OwedLine } from "@/components/funds/OwedLine";
+import { Bills, endBill } from "@/components/money/Bills";
 import { useOwed } from "@/lib/owed";
 import { Button, Card, CardTitle, Empty, IconButton, Input, Segmented, Stat, Tag, toast, useContextMenu } from "@/components/ui";
 import { BarList, ColumnChart, Legend, LineChart } from "@/components/charts";
 import { useList, useRecords } from "@/store/records";
 import { useSettings } from "@/store/settings";
 import { edit } from "@/store/ui";
-import { billDay, byCategory, daysIn, monthlyBills, monthTitle, perDay, perMonth, projection, running, shiftMonth } from "@/lib/money";
+import { byCategory, daysIn, monthTitle, perDay, perMonth, projection, running, shiftMonth } from "@/lib/money";
 import { exportMoneyCsv } from "@/lib/exporter";
 import { usePageKeys } from "@/lib/keys";
 import { useListNav } from "@/lib/listNav";
 import { navigate, setQuery, useQuery } from "@/lib/router";
-import { compact, dayWord, money, MONTHS_SHORT, ordinal } from "@/lib/format";
+import { compact, dayWord, money, MONTHS_SHORT } from "@/lib/format";
 import { rise } from "@/theme/motion";
 
 type Kind = "all" | "expense" | "income";
@@ -30,8 +32,6 @@ const SPENT = { key: "spent", name: "Spent", color: "var(--viz-1)" };
 const EARNED = { key: "earned", name: "Earned", color: "var(--viz-2)" };
 // the entries table draws this many, then this many more each time you ask
 const ROWS_AT_ONCE = 200;
-
-const notedOn = (w: string) => (/^(today|yesterday|tomorrow)$/i.test(w) ? `Noted ${w.toLowerCase()}` : `Noted on ${w}`);
 
 export default function Money() {
   const q = useQuery();
@@ -138,9 +138,8 @@ export default function Money() {
   const pace = isNow && lastBySameDay ? (runNow[day - 1] - lastBySameDay) / lastBySameDay : null;
   const heading = isNow ? projection(totals.spent, day, daysIn(month)) : null;
 
+  const hasBills = useMemo(() => all.some((r) => r.data.recurring === "monthly" && r.data.date.slice(0, 7) <= month), [all, month]);
   const cats = useMemo(() => byCategory(all, inPeriod, currency), [all, month, year, view, currency]); // eslint-disable-line react-hooks/exhaustive-deps
-  const bills = useMemo(() => (view === "month" ? monthlyBills(all, month) : []), [all, month, view]);
-  const billsDue = bills.filter((b) => !b.noted);
 
   const rows = useMemo(() => {
     const words = text.toLowerCase().split(/\s+/).filter(Boolean);
@@ -170,7 +169,7 @@ export default function Money() {
     nav.clear();
     toast(l.length === 1 ? "Entry deleted" : `Deleted ${l.length}`, { action: { label: "Undo", run: () => before.forEach((b) => useRecords.getState().restore(b)) } });
   };
-  const duplicate = (r: Rec<"money">) => edit("money", null, { ...r.data, date: today });
+  const duplicate = (r: Rec<"money">) => edit("money", null, { ...r.data, date: today, recurring: null });
   // bought with someone's money but noted as yours: onto their hisaab (every spending row picked, when
   // this one is among them)
   const putOnFund = (fund: Rec<"fund">, r: Rec<"money">) => {
@@ -183,12 +182,6 @@ export default function Money() {
     const what = l.length === 1 ? l[0].data.note || l[0].data.category : `${l.length} entries`;
     toast.undo(`${what} on ${fund.data.from || "their"}'s hisaab now`, undo);
   };
-  const noteBill = (b: (typeof bills)[number]) => {
-    const d = b.latest.data;
-    useRecords.getState().create("money", { ...d, date: billDay(b, month) });
-    toast.success(`Noted ${d.note || d.category} for ${monthTitle(month)}`);
-  };
-
   const chartData = useMemo(() => {
     if (view === "year")
       return perMonth(all, year, currency).map((m, i) => ({ key: m.month, label: MONTHS_SHORT[i], values: { spent: m.spent, earned: m.earned } }));
@@ -424,7 +417,9 @@ export default function Money() {
                                   ctx(e, [
                                     { label: "Edit", icon: Pencil, onSelect: () => edit("money", r) },
                                     { label: "Same again today", icon: Copy, onSelect: () => duplicate(r) },
-                                    { label: r.data.recurring === "monthly" ? "Not every month" : "Every month", icon: Repeat, onSelect: () => useRecords.getState().update<"money">(r.id, { recurring: r.data.recurring === "monthly" ? null : "monthly" }) },
+                                    r.data.recurring === "monthly"
+                                      ? { label: "Not monthly any more", icon: Repeat, onSelect: () => toast.undo(`${r.data.note || r.data.category} isn't monthly any more`, endBill(all, r)) }
+                                      : { label: "Every month", icon: Repeat, onSelect: () => useRecords.getState().update<"money">(r.id, { recurring: "monthly" }) },
                                     { label: `Only ${r.data.category}`, icon: Filter, onSelect: () => setCat(r.data.category) },
                                     ...(inc ? [] : funds.open.slice(0, 3).map((f) => ({ label: `Put on ${f.fund.data.from || "their"}'s hisaab`, icon: HandCoins, onSelect: () => putOnFund(f.fund, r) }))),
                                     { type: "separator" },
@@ -491,6 +486,13 @@ export default function Money() {
           </div>
 
           <div className="flex min-w-0 flex-col gap-5">
+            {/* monthly bills first, once there are any: they wait to be noted (Today and nudges lead here) */}
+            {view === "month" && hasBills && (
+              <motion.div {...rise(4)}>
+                <Bills all={all} month={month} today={today} currency={currency} />
+              </motion.div>
+            )}
+
             {/* pots: your own money given jobs */}
             <motion.div {...rise(6)}>
               <Card data-testid="pots">
@@ -582,17 +584,8 @@ export default function Money() {
                   }
                 />
                 <div className="-mx-2 flex flex-col">
-                  {[...owed.open, ...(showBack ? owed.settled : [])].map(({ rec: o, left, overdue }) => (
-                    <button key={o.id} type="button" onClick={() => navigate(`/owed/${o.id}`)} className="flex items-center gap-3 rounded-[10px] px-2 py-2 text-left hover:bg-hover" data-owed={o.id}>
-                      <span className={clsx("grid h-8 w-8 shrink-0 place-items-center rounded-[9px]", o.data.closed ? "bg-surface2 text-text3 hairline" : overdue ? "bg-[color-mix(in_srgb,var(--c-warn)_15%,transparent)] text-warn" : "bg-accent-soft text-accent-text")}>
-                        {o.data.type === "loan" ? <HandCoins size={15} /> : <Banknote size={15} />}
-                      </span>
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-[13px]">{o.data.type === "loan" ? `Lent to ${o.data.who}` : `With ${o.data.who}`}</span>
-                        <span className="block truncate text-[11.5px] text-text3">{[owedLine(o, currency, owed.today), o.data.notes].filter(Boolean).join(" · ")}</span>
-                      </span>
-                      {!o.data.closed && <span className={clsx("text-[13px] font-medium tnum", overdue && "text-danger")}>{money(left, o.data.currency || currency)}</span>}
-                    </button>
+                  {[...owed.open, ...(showBack ? owed.settled : [])].map((r) => (
+                    <OwedLine key={r.rec.id} rec={r.rec} currency={currency} today={owed.today} />
                   ))}
                 </div>
                 <div className="mt-1 flex flex-wrap gap-1">
@@ -644,35 +637,10 @@ export default function Money() {
               </Card>
             </motion.div>
 
-            {/* monthly bills */}
-            {view === "month" && (
+            {/* no monthly bills yet: how to start one, at the end */}
+            {view === "month" && !hasBills && (
               <motion.div {...rise(7)}>
-                <Card>
-                  <CardTitle title="Monthly bills" icon={Repeat} sub={bills.length ? (billsDue.length ? `${billsDue.length} to note for ${monthTitle(month)}` : "All noted this month") : undefined} />
-                  {bills.length ? (
-                    <div className="-mx-2 flex flex-col">
-                      {bills.map((b) => (
-                        <div key={b.key} className="group flex items-center gap-3 rounded-[10px] px-2 py-2 hover:bg-hover">
-                          <span className={clsx("grid h-8 w-8 shrink-0 place-items-center rounded-[9px]", b.noted ? "bg-[color-mix(in_srgb,var(--c-success)_15%,transparent)] text-success" : "bg-surface2 text-text3 hairline")}>
-                            {b.latest.data.type === "income" ? <ArrowDownLeft size={15} /> : <Receipt size={15} />}
-                          </span>
-                          <button type="button" onClick={() => edit("money", b.noted || b.latest)} className="min-w-0 flex-1 text-left">
-                            <div className="truncate text-[13px]">{b.latest.data.note || b.latest.data.category}</div>
-                            <div className="text-[11.5px] text-text3">{b.noted ? notedOn(dayWord(b.noted.data.date, today)) : `Usually around the ${ordinal(Number(b.latest.data.date.slice(8)))}`}</div>
-                          </button>
-                          <span className="text-[13px] font-medium tnum">{money(b.amount, b.latest.data.currency || currency)}</span>
-                          {!b.noted && (
-                            <Button size="xs" onClick={() => noteBill(b)}>
-                              Note it
-                            </Button>
-                          )}
-                        </div>
-                      ))}
-                    </div>
-                  ) : (
-                    <Empty compact icon={Repeat} title="No monthly bills" body="Mark an entry “every month” (right-click it) and it shows here each month, ready to note." />
-                  )}
-                </Card>
+                <Bills all={all} month={month} today={today} currency={currency} />
               </motion.div>
             )}
 

@@ -23,6 +23,13 @@ export function minutesInWords(min: number): string {
   return r ? `${h} h ${r} min` : `${h} h`;
 }
 
+// the same in little room (a figure in a tile, a form's field): "45m", "2h", "1h 30m"
+export function minutesShort(min: number): string {
+  const m = Math.max(0, Math.round(min || 0));
+  const h = Math.floor(m / 60);
+  return h ? (m % 60 ? `${h}h ${m % 60}m` : `${h}h`) : `${m}m`;
+}
+
 // One project's log: minutes spent (all, billable, this week), what's been paid, the last day
 // anything happened.
 export function projectStats(logs: Log[], projectId: string | null, today: string) {

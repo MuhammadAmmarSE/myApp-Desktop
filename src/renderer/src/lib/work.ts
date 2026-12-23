@@ -2,7 +2,8 @@
 // Money (Freelance), linked by money_id like My car's log: changing it changes the income, taking
 // it out of Money or removing it removes that too, and Undo brings both back. Removing a project
 // takes its log with it. (The phone's lib/work.ts does the same.)
-import { addDays, addMonths, daysWord, isoDate, renewalsDue, weekStart, type MoneyData, type Rec, type WorkLogData } from "@myapp/core";
+import { addMonths, daysWord, isoDate, renewalsDue, weeklyMinutes, type MoneyData, type Rec, type WeekHours, type WorkLogData } from "@myapp/core";
+export { minutesShort } from "@myapp/core";
 import { useRecords } from "@/store/records";
 import { useSettings } from "@/store/settings";
 import { MONTHS_SHORT } from "./format";
@@ -17,11 +18,13 @@ export function saveWorkLog(rec: Rec<"work_log"> | null, data: WorkLogData, inMo
   let money_id = rec?.data.money_id ?? null;
   const linked = live(money_id) as Rec<"money"> | undefined;
   const amount = data.type === "payment" && data.amount && data.amount > 0 ? data.amount : null;
+  // paid in what the project is priced in: 500 dollars never go into Money as 500 rupees
+  const project = live(data.project_id) as Rec<"project"> | undefined;
   if (inMoney && amount) {
     const m: MoneyData = {
       type: "income",
       amount,
-      currency: linked ? linked.data.currency : useSettings.getState().currency,
+      currency: linked ? linked.data.currency : project?.data.currency || useSettings.getState().currency,
       category: "Freelance",
       note: [projectName, data.note].filter(Boolean).join(" · "),
       date: data.date,
@@ -76,26 +79,12 @@ export function workHeadsUp(domains: Rec<"domain">[], servers: Rec<"server">[], 
 
 // hours worked each week (Monday on) for the last `weeks` weeks, oldest first, split into billable
 // and not, for the column chart
-export function weeklyHours(logs: { data: WorkLogData }[], today: string, weeks = 8): { key: string; label: string; values: { billable: number; other: number } }[] {
-  const first = addDays(weekStart(today), -7 * (weeks - 1));
-  const out = Array.from({ length: weeks }, (_, i) => {
-    const key = addDays(first, 7 * i);
-    return { key, label: `${Number(key.slice(8, 10))} ${MONTHS_SHORT[Number(key.slice(5, 7)) - 1]}`, values: { billable: 0, other: 0 } };
-  });
-  for (const l of logs) {
-    if (l.data.type !== "time" || !l.data.minutes || l.data.date < first || l.data.date > today) continue;
-    const i = Math.floor((Date.parse(`${weekStart(l.data.date)}T00:00:00Z`) - Date.parse(`${first}T00:00:00Z`)) / (7 * 86400000));
-    if (i < 0 || i >= weeks) continue;
-    const h = l.data.minutes / 60;
-    if (l.data.billable === false) out[i].values.other += h;
-    else out[i].values.billable += h;
-  }
-  for (const w of out) {
-    w.values.billable = Math.round(w.values.billable * 10) / 10;
-    w.values.other = Math.round(w.values.other * 10) / 10;
-  }
-  return out;
+export function weeklyHours(logs: { data: WorkLogData }[], today: string, weeks = 8): WeekColumn[] {
+  return weekColumns(weeklyMinutes(logs, today, weeks));
 }
+export type WeekColumn = { key: string; label: string; values: { billable: number; other: number } };
+const hours = (m: number) => Math.round(m / 6) / 10;
+export const weekColumns = (list: WeekHours[]): WeekColumn[] => list.map((w) => ({ key: w.week, label: `${Number(w.week.slice(8, 10))} ${MONTHS_SHORT[Number(w.week.slice(5, 7)) - 1]}`, values: { billable: hours(w.billable), other: hours(w.other) } }));
 
 // A duration typed the way people type it: "90", "45m", "1h", "1h 30", "1:30", "1.5h", "2 hours" →
 // minutes (null when it isn't one).
@@ -110,13 +99,6 @@ export function parseMinutes(input: string): number | null {
   if (m) return Number(m[1]);
   return null;
 }
-
-// how a duration reads in a field: "45m", "2h", "1h 30m"
-export const minutesShort = (min: number) => {
-  const m = Math.max(0, Math.round(min || 0));
-  const h = Math.floor(m / 60);
-  return h ? (m % 60 ? `${h}h ${m % 60}m` : `${h}h`) : `${m}m`;
-};
 
 // The project timer: starting it marks the project active; stopping it gives the minutes to log
 // (to the nearest 5, at least 1) and opens the time form with them, so you can say what you did.

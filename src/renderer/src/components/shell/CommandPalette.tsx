@@ -158,7 +158,10 @@ export function CommandPalette() {
 
   // grouped for display, flat for the keyboard
   const grouped = useMemo(() => {
-    const order: string[] = q.trim() ? (GROUP_ORDER as string[]) : ["recent", "do"];
+    // the group of the best result first (Enter on someone's name opens them, not a plan that
+    // mentions them), then the usual order; the phone's search does the same
+    const top = results[0]?.group as string | undefined;
+    const order: string[] = q.trim() ? [...(top ? [top] : []), ...(GROUP_ORDER as string[]).filter((g) => g !== top)] : ["recent", "do"];
     const groups: { key: string; items: Entry[] }[] = [];
     for (const g of order) {
       const items = results.filter((r) => r.group === g);

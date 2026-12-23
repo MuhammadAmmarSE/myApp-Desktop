@@ -213,7 +213,7 @@ export function recordEntries(lists: { [K in Kind]: Rec<K>[] }, ctx: { currency:
       body: [p.data.notes, ...(p.data.details || []).map((x) => `${x.label} ${x.value}`)].filter(Boolean).join(" "),
       keywords: [p.data.relation, p.data.phone].filter(Boolean).join(" "),
       detail: [p.data.relation, p.data.phone].filter(Boolean).join(" · "),
-      open: { to: `/people?person=${p.id}` },
+      open: { to: `/people?id=${p.id}` },
     });
   for (const m of lists.money)
     out.push({

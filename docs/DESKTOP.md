@@ -35,7 +35,8 @@ main process (Node)                       screens (Chromium, sandboxed)
   for that account. A sync on its way when you sign out keeps nothing it brings back
   (`sessionGeneration` in `store/records.ts`).
 - **Reminders** are worked out by the screens from the records (reminders, events with a
-  reminder, dated to-dos, birthdays, car papers, warranties, domains expiring, servers' bills) and handed to the main process,
+  reminder, dated to-dos, birthdays, car papers, warranties, domains expiring, servers' bills, monthly
+  bills until they're noted, loans due back) and handed to the main process,
   which rings them even with the window closed (the tray keeps the app running), holds them in
   quiet hours and shows missed ones when the computer wakes.
 - **Quick capture** is a second, frameless window, created at start and shown by the global
@@ -181,11 +182,25 @@ main process (Node)                       screens (Chromium, sandboxed)
   chat hears back, so the card never goes back to asking in between.
 
 - **Today's heads-up** (`pages/Today.tsx`, `lib/attention.ts`) is core's `attention()`: one ranked
-  list from every part of the app (late to-dos, bills due this week, domains and server bills, car
+  list from every part of the app (late to-dos, bills due this week or gone by un-noted, domains and server bills, car
   papers, warranties, dates within a week, projects, a timer left running, loans, idle hisaabs,
   practice, words, notes waiting for the AI, spending pace), the same list the phone's Today and the
   assistant's briefing read. Six rows, then "Show N more"; practice waits on a busy day; what the
   nudge card shows isn't listed again.
+
+- **One person, one project** (`pages/People.tsx` `PersonCard`, `pages/WorkProject.tsx`,
+  `lib/about.ts`) are core's `personView` and `projectView`, the same as the phone's pages: nothing
+  new is stored, to-dos and memories are found by name. `/people?id=` picks a person; Search, Today,
+  nudges and notifications about someone (or their birthday) go there. Adding from the card starts
+  with them: `edit("fund", null, { from })`, `edit("owed", null, { type, who })`,
+  `edit("memory", null, { about, name })`. The palette puts the group of the best match first, so
+  Enter on someone's name opens them.
+
+- **Monthly bills** (`components/money/Bills.tsx`, core's `bills.ts`): entries marked "every month"
+  stand for the bills. The card is first in Money's right column once there are any (Today and nudges
+  lead there), by day, late ones in the warning colour. Note it, a different amount (the money form
+  takes a whole entry as its preset), and "Not monthly any more" (`endBill`: the mark comes off every
+  entry of it, with Undo).
 
 - **Brief me** (`components/shell/BriefHost.tsx`, `lib/brief.ts`) is core's `brief()`: today, late
   and waiting, renewals, money, coming up, work, practice, from the records on this computer, with
@@ -317,7 +332,7 @@ it, ← didn't). Editors save with Ctrl/⌘ Enter.
 
 Every record is added and changed in the drawer (`components/forms/Editors.tsx`). The plain ones
 (Work and Interests) are a list of fields for `FieldsForm` (text, number, chips, a pick from a
-list, a day, a duration typed as "1h 30" or picked, stars, a yes/no, reminder days), the same list
+list, a day, a time, a duration typed as "1h 30" or picked, stars, a yes/no, reminder days), the same list
 the phone's `FormSheet` takes; a field can sit two to a row and show only when another says so.
 Saving and removing that touches other records goes through `lib/` with Undo: a payment saved as
 income in Money (`lib/work.ts`), a wish got into Money and My things (`lib/interests.ts`), a

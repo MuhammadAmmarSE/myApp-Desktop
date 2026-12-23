@@ -76,6 +76,15 @@ describe("saving and removing", () => {
     expect(live("work_log")).toHaveLength(2);
     expect(live("money")).toHaveLength(1);
   });
+  it("a payment goes into Money in what the project is priced in", () => {
+    const p = useRecords.getState().create("project", { name: "Overseas site", status: "active", currency: "USD" });
+    const id = saveWorkLog(null, { project_id: p.id, type: "payment", date: "2026-11-25", amount: 500 }, true, "Overseas site");
+    expect(live("money")[0].data).toMatchObject({ amount: 500, currency: "USD" });
+    // edited later: the entry keeps its own currency
+    const r = useRecords.getState().byId[id] as Rec<"work_log">;
+    saveWorkLog(r, { ...r.data, amount: 450 }, true, "Overseas site");
+    expect(live("money").map((m) => [(m as Rec<"money">).data.amount, (m as Rec<"money">).data.currency])).toEqual([[450, "USD"]]);
+  });
   it("taking a payment out of Money removes the income", () => {
     const id = saveWorkLog(null, { type: "payment", date: "2026-11-25", amount: 90 }, true, "");
     const r = useRecords.getState().byId[id] as Rec<"work_log">;

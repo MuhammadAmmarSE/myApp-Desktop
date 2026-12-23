@@ -176,10 +176,12 @@ export function WorkLogForm({ rec, preset, close }: P) {
   const guess = lastLog && going.some((p) => p.id === lastLog.data.project_id) ? lastLog.data.project_id : going.length === 1 ? going[0].id : null;
   const choose = projects.filter((p) => p.data.status !== "done" || p.id === (rec?.data.project_id || preset?.project_id)).map((p) => ({ id: p.id, name: p.data.name }));
   const today = isoDate();
+  // what the chosen project is priced in
+  const curOf = (id: unknown) => projects.find((p) => p.id === id)?.data.currency || currency;
   const fields: FieldSpec[] =
     type === "payment"
       ? [
-          { key: "amount", type: "number", label: `Got paid (${currency})`, required: "Type how much", focus: true } as FieldSpec,
+          { key: "amount", type: "number", label: "Got paid", hint: (v: Values) => `In ${curOf(v.project_id)}`, required: "Type how much", focus: true } as FieldSpec,
           { key: "project_id", type: "pick", label: "For", none: "No project", options: choose, half: true },
           { key: "date", type: "day", label: "When", clearable: false, half: true },
           { key: "note", type: "text", label: "Note", placeholder: "e.g. half up front (optional)" },
@@ -220,7 +222,7 @@ export function WorkLogForm({ rec, preset, close }: P) {
         rec
           ? () => {
               const undo = removeWorkLog(rec);
-              toast.undo(type === "payment" ? `Payment of ${money(rec.data.amount || 0, currency)} removed${rec.data.money_id ? " (and from Money)" : ""}` : `${minutesInWords(rec.data.minutes || 0)} removed`, undo);
+              toast.undo(type === "payment" ? `Payment of ${money(rec.data.amount || 0, curOf(rec.data.project_id))} removed${rec.data.money_id ? " (and from Money)" : ""}` : `${minutesInWords(rec.data.minutes || 0)} removed`, undo);
               close();
             }
           : undefined

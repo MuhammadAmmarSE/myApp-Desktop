@@ -167,7 +167,7 @@ export const KIND_SPECS: Record<Kind, KindSpec> = {
     },
     required: ["name"],
   },
-  interest: { label: "Interest", fields: { name: "text", goal_min: int(0, 10080), notes: "long", archived: "bool" }, required: ["name"] },
+  interest: { label: "Interest", fields: { name: "text", goal_min: int(0, 10080), time: "time", notes: "long", archived: "bool" }, required: ["name"] },
   practice: { label: "Practice", fields: { interest_id: ref("interest"), date: "date", minutes: int(1, 1440), note: "text" }, required: ["date", "minutes"] },
   word: { label: "Word", fields: { interest_id: ref("interest"), term: "text", meaning: "text", say: "text", example: "text" }, required: ["term", "meaning"] },
   media: {
@@ -717,7 +717,7 @@ export function describeRecord(kind: Kind, d: any, opts: { currency?: string; to
     case "domain":
       return { title: d.name || "Domain", detail: join([d.registrar, d.expires_on ? `Expires ${day(d.expires_on)}` : ""]) };
     case "interest":
-      return { title: d.name || "Interest", detail: d.goal_min ? `${minutesInWords(d.goal_min)} a week` : "" };
+      return { title: d.name || "Interest", detail: join([d.goal_min ? `${minutesInWords(d.goal_min)} a week` : "", isValidTime(d.time) ? `at ${time12(d.time)}` : ""]) };
     case "practice":
       return { title: d.note || "Practice", detail: join([d.minutes ? minutesInWords(d.minutes) : "", day(d.date)]) };
     case "word":

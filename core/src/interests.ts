@@ -1,8 +1,8 @@
 // Interests' arithmetic, shared by the apps: practice time and streaks, and words to remember
 // (flashcards that come back less often the better you know them). Pure, tested here once.
-import { addDays } from "./dates";
-import type { PracticeData, WordData } from "./kinds";
-import { weekStart } from "./work";
+import { addDays, daysBetween, isoDate } from "./dates";
+import type { InterestData, PracticeData, WordData } from "./kinds";
+import { minutesInWords, weekStart } from "./work";
 
 type P = { data: PracticeData };
 
@@ -64,3 +64,40 @@ export function practiceStreak(practice: P[], today: string, interestId?: string
   }
   return n;
 }
+
+// How a weekly goal is going: what's done, what's left and how many days are left to do it in
+// (today counts). `behind`: a few days without any, and less than half of what an even week would
+// have by now; Monday and Tuesday are never behind. Null when there's no goal to keep to.
+export interface PracticePace {
+  done: number;
+  goal: number;
+  left: number;
+  daysLeft: number;
+  idle: number; // days since the last practice, or since it was added when there's been none
+  last: string | null; // the last day with some practice
+  behind: boolean;
+}
+export function practicePace(interest: { id: string; data: InterestData; created_at?: number }, practice: P[], today: string): PracticePace | null {
+  const goal = interest.data.goal_min || 0;
+  if (interest.data.archived || !(goal > 0)) return null;
+  const monday = weekStart(today);
+  let last: string | null = null;
+  let done = 0;
+  for (const p of practice) {
+    if (p.data.interest_id !== interest.id || !(p.data.minutes > 0) || p.data.date > today) continue;
+    if (!last || p.data.date > last) last = p.data.date;
+    if (p.data.date >= monday) done += p.data.minutes;
+  }
+  const idle = last ? daysBetween(last, today) : interest.created_at ? Math.max(0, daysBetween(isoDate(new Date(interest.created_at)), today)) : 0;
+  const gone = daysBetween(monday, today); // whole days of the week behind us
+  return { done, goal, left: Math.max(0, goal - done), daysLeft: 7 - gone, idle, last, behind: gone >= 2 && idle >= 3 && done < ((goal * gone) / 7) * 0.5 };
+}
+
+// "40 min to go, 3 days left", "Goal reached": the line under an interest
+export function paceWord(p: PracticePace): string {
+  if (!p.left) return "This week's goal reached";
+  return `${minutesInWords(p.left)} to go${p.daysLeft === 1 ? ", last day" : `, ${p.daysLeft} days left`}`;
+}
+
+// a sitting that would catch up: what's left shared over the days left, between 10 and 30 minutes
+export const paceSitting = (p: PracticePace) => Math.min(30, Math.max(10, Math.round(p.left / p.daysLeft / 5) * 5));

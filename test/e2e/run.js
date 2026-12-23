@@ -1131,6 +1131,86 @@ async function scenario(name, fn, always = false) {
     await win.getByTestId("money-rows").getByText("Cinema").waitFor();
   });
 
+  await scenario("money: a monthly bill waits to be noted, takes a different amount, and ends with one click (and Undo)", async () => {
+    const now = new Date();
+    const last = iso(new Date(now.getFullYear(), now.getMonth() - 1, 1)).slice(0, 7);
+    const mine = async () => (await live("money")).filter((r) => r.data.note === "Internet");
+    // last month's, on the 1st, marked every month
+    await go(`/money?month=${last}`);
+    await win.getByRole("button", { name: "Expense" }).click();
+    await dialog().getByLabel("Amount").fill("2600");
+    await field("What for").fill("Internet");
+    await dialog().getByRole("button", { name: /^More \(\d+\)$/ }).click();
+    await dialog().getByRole("button", { name: "Bills & utilities" }).click();
+    await dialog().getByRole("switch", { name: "Monthly" }).click();
+    await saveDialog();
+    await until("last month's entry", async () => (await mine()).find((r) => r.data.date === `${last}-01` && r.data.recurring === "monthly"));
+    // this month it waits, late once its day has gone; clicking it starts this month's from it
+    await go("/money");
+    const row = win.locator('[data-bill="Internet"]');
+    await row.getByText(now.getDate() > 1 ? /^Was due / : /^Due today/).waitFor();
+    if (process.env.E2E_SHOTS) {
+      await win.getByTestId("bills").scrollIntoViewIfNeeded();
+      await sleep(400);
+      await win.screenshot({ path: path.join(OUT, "bills.png") });
+    }
+    await row.getByRole("button", { name: /^Internet/ }).click();
+    await until("the amount filled in", async () => /^2,?600$/.test(await dialog().getByLabel("Amount").inputValue()));
+    await dialog().getByLabel("Amount").fill("2800");
+    await saveDialog();
+    await until("this month's entry", async () => (await mine()).find((r) => r.data.date === `${iso(now).slice(0, 7)}-01` && r.data.amount === 2800 && r.data.recurring === "monthly"));
+    await row.getByText(/^Noted/).waitFor();
+    await row.getByText("2,800").waitFor();
+    // the plan was cancelled: every month's entry stays, none of them stands for a bill
+    await row.getByRole("button", { name: "More for Internet" }).click();
+    await win.getByRole("menuitem", { name: "Not monthly any more" }).click();
+    await until("no longer a bill", async () => (await mine()).length === 2 && (await mine()).every((r) => !r.data.recurring));
+    await row.waitFor({ state: "detached" });
+    await win.getByRole("button", { name: "Undo" }).last().click();
+    await until("a bill again", async () => (await mine()).every((r) => r.data.recurring === "monthly"));
+    await row.getByRole("button", { name: "More for Internet" }).click();
+    await win.getByRole("menuitem", { name: "Not monthly any more" }).click();
+    await until("ended", async () => (await mine()).every((r) => !r.data.recurring));
+  });
+
+  await scenario("people: search opens someone's page, with their plans, to-dos, money and what the assistant remembers", async () => {
+    const jamie = (await live("person")).find((r) => r.data.name === "Jamie");
+    await go("/");
+    await win.keyboard.press("Control+k");
+    await win.getByRole("dialog", { name: "Search everything" }).getByLabel("Search", { exact: true }).fill("Alex Morgan");
+    // the best match is on top, whatever kind it is: Enter opens the person, not their birthday
+    await win.locator('[role="option"]').first().getByText("Alex Morgan", { exact: true }).first().waitFor();
+    await win.keyboard.press("Enter");
+    const card = win.getByTestId("person-card");
+    await card.getByRole("heading", { name: "Alex Morgan" }).waitFor();
+    await win.getByTestId("person-heads").getByText("Dinner with Alex", { exact: false }).waitFor();
+    if (process.env.E2E_SHOTS) {
+      await sleep(500);
+      await win.screenshot({ path: path.join(OUT, "person.png") });
+      await win.getByTestId("person-memories").scrollIntoViewIfNeeded();
+      await sleep(300);
+      await win.screenshot({ path: path.join(OUT, "person-2.png") });
+    }
+    // a link from Today, a nudge or a notification
+    await go(`/people?id=${jamie.id}`);
+    await card.getByRole("heading", { name: "Jamie" }).waitFor();
+    await card.getByText("Pick a gift for Jamie").waitFor();
+    await win.getByTestId("person-heads").getByText(/^Birthday /).waitFor();
+    // remembered from their page: it's about them
+    await card.getByRole("button", { name: "Remember something about Jamie" }).click();
+    await field("What to remember").fill("Allergic to walnuts");
+    await saveDialog();
+    const m = await until("the memory", async () => (await live("memory")).find((r) => r.data.text === "Allergic to walnuts" && (r.data.related_ids || []).includes(jamie.id)));
+    await win.getByTestId("person-memories").locator(`[data-memory="${m.id}"]`).click({ button: "right" });
+    await win.getByRole("menuitem", { name: "Forget" }).click();
+    await until("forgotten", async () => !(await live("memory")).find((r) => r.id === m.id));
+    // money given for something starts with their name on it
+    await win.getByTestId("between").getByRole("button", { name: "They gave me money" }).click();
+    if ((await dialog().getByLabel("Who gave it").last().inputValue()) !== "Jamie") throw new Error("the hisaab doesn't start with their name");
+    await win.keyboard.press("Escape");
+    await dialog().waitFor({ state: "detached" });
+  });
+
   await scenario("people: add someone and see their card", async () => {
     await go("/people");
     await win.getByRole("button", { name: /Add a person/ }).click();
@@ -1139,7 +1219,7 @@ async function scenario(name, fn, always = false) {
     await saveDialog();
     await until("the person", async () => (await live("person")).find((r) => r.data.name === "Taylor Reed" && r.data.phone === "+10000000009"));
     await win.locator("[data-person]").filter({ hasText: "Taylor Reed" }).click();
-    await win.getByTestId("person-card").getByText("Taylor Reed").waitFor();
+    await win.getByTestId("person-card").getByRole("heading", { name: "Taylor Reed" }).waitFor();
   });
 
   await scenario("car: a fill-up moves the odometer on and goes into Money", async () => {
@@ -1186,11 +1266,37 @@ async function scenario(name, fn, always = false) {
     await until("the time logged", async () => (await live("work_log")).find((r) => r.data.project_id === p.id && r.data.type === "time" && r.data.minutes >= 1));
     if ((await live("project")).find((r) => r.id === p.id).data.timer_from) throw new Error("the timer is still running");
     await win.getByRole("button", { name: /Got paid/ }).click();
-    await field("Got paid (PKR)").fill("5000");
+    await field("Got paid").fill("5000");
     await saveDialog();
     const pay = await until("the payment", async () => (await live("work_log")).find((r) => r.data.project_id === p.id && r.data.type === "payment" && r.data.amount === 5000));
     await until("its income in Money", async () => (await live("money")).find((r) => r.id === pay.data.money_id && r.data.type === "income" && r.data.category === "Freelance"));
     await win.getByTestId("project-log").getByText("+").first().waitFor();
+  });
+
+  await scenario("work: a project's page says who it's for and what it runs on, and keeps what to remember", async () => {
+    const site = (await live("project")).find((r) => r.data.name === "Traders website");
+    await go(`/work/${site.id}`);
+    await win.getByTestId("project-client").getByText("Sample Traders", { exact: true }).waitFor();
+    await win.getByTestId("project-client").getByRole("button", { name: "Email" }).waitFor();
+    await win.getByTestId("runs-on").getByText("example.com").waitFor();
+    await win.getByTestId("runs-on").getByText("Main VPS").waitFor();
+    if (process.env.E2E_SHOTS) {
+      await sleep(500);
+      await win.screenshot({ path: path.join(OUT, "project.png") });
+      await win.getByTestId("project-memories").scrollIntoViewIfNeeded();
+      await sleep(300);
+      await win.screenshot({ path: path.join(OUT, "project-2.png") });
+    }
+    await win.getByTestId("project-memories").getByRole("button", { name: /^Remember something/ }).click();
+    await field("What to remember").fill("Invoices go out on the 25th");
+    await saveDialog();
+    const m = await until("the memory", async () => (await live("memory")).find((r) => r.data.text === "Invoices go out on the 25th" && (r.data.related_ids || []).includes(site.id)));
+    await win.getByTestId("project-memories").locator(`[data-memory="${m.id}"]`).click({ button: "right" });
+    await win.getByRole("menuitem", { name: "Forget" }).click();
+    await until("forgotten", async () => !(await live("memory")).find((r) => r.id === m.id));
+    // the client's row says what's still to be paid
+    await go("/work?tab=clients");
+    await win.getByTestId("client-table").locator("tr").filter({ hasText: "Sample Traders" }).getByText(/^Rs [\d,]+$/).waitFor();
   });
 
   await scenario("work: a domain about to expire is renewed for a year in one click, and Undo puts it back", async () => {
@@ -1199,7 +1305,7 @@ async function scenario(name, fn, always = false) {
     await win.locator(`[data-renewal="${d.id}"]`).getByRole("button", { name: /Renewed/ }).click();
     const year = Number(d.data.expires_on.slice(0, 4)) + 1;
     await until("a year on", async () => (await live("domain")).find((r) => r.id === d.id && r.data.expires_on === `${year}${d.data.expires_on.slice(4)}`));
-    await win.getByRole("button", { name: "Undo" }).click();
+    await win.getByRole("button", { name: "Undo" }).last().click();
     await until("back as it was", async () => (await live("domain")).find((r) => r.id === d.id && r.data.expires_on === d.data.expires_on));
     await go("/work?tab=domains");
     await win.getByTestId("domain-table").getByText("example.com").waitFor();
@@ -1211,6 +1317,15 @@ async function scenario(name, fn, always = false) {
     const before = (await live("practice")).length;
     await win.locator(`[data-interest="${arabic.id}"]`).getByRole("button", { name: "+15 min" }).click();
     await until("the practice", async () => (await live("practice")).length === before + 1 && (await live("practice")).find((r) => r.data.interest_id === arabic.id && r.data.minutes === 15 && r.data.date === day(0)));
+    // the week's goal in words, and the time you like to practise
+    const guitar = (await live("interest")).find((r) => r.data.name === "Guitar");
+    await win.locator(`[data-pace="${guitar.id}"]`).waitFor();
+    if (process.env.E2E_SHOTS) await win.screenshot({ path: path.join(OUT, "interests.png") });
+    await win.locator(`[data-interest="${guitar.id}"]`).getByText("Guitar").click();
+    await field("When you like to practise").fill("4:30pm");
+    await field("When you like to practise").press("Enter");
+    await saveDialog();
+    await until("the time saved", async () => (await live("interest")).find((r) => r.id === guitar.id && r.data.time === "16:30"));
     await go("/interests?tab=words");
     await win.getByTestId("quick-word").fill("shams = sun");
     await win.keyboard.press("Enter");

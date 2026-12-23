@@ -28,7 +28,7 @@ export function OwedForm({ rec, preset, close }: { rec: Rec<"owed"> | null; pres
   const d = rec?.data;
   const [type, setType] = useState<OwedType>(d?.type || (preset?.type === "loan" ? "loan" : "keeping"));
   const [amount, setAmount] = useState<number | null>(d?.amount ?? null);
-  const [who, setWho] = useState(d?.who || "");
+  const [who, setWho] = useState(d?.who || preset?.who || "");
   const [date, setDate] = useState(d?.date || isoDate());
   const [account, setAccount] = useState<Account>(d?.account || "cash");
   const [due, setDue] = useState<string | null>(d?.due || null);

@@ -339,10 +339,6 @@ ok("money: months, summaries, trend, pace, recurring", () => {
   const pace = c.dailyPace(recs, "2026-11-10", "PKR");
   assert.deepStrictEqual([pace.spent, pace.perDay, pace.projected, pace.daysLeft], [400, 40, 1200, 20]);
   assert.deepStrictEqual(c.topExpenses(recs, "2026-11", "PKR", 2).map((r) => r.id), ["b", "a"]);
-  assert.strictEqual(c.nextRecurring("2026-01-31", "monthly", "2026-02-01"), "2026-02-28", "a 31st falls on the last day");
-  assert.strictEqual(c.nextRecurring("2026-11-05", "monthly", "2026-11-27"), "2026-12-05");
-  assert.strictEqual(c.nextRecurring("2026-11-05", null, "2026-11-27"), null);
-  assert.deepStrictEqual(c.dueSoon(recs, "2026-11-27", "PKR", 10).map((d) => d.date), ["2026-12-05"]);
   const cmp = c.monthCompare(recs, "2026-11-10", "PKR");
   assert.deepStrictEqual([cmp.now, cmp.before], [400, 200], "last month only up to the same day");
   assert.strictEqual(cmp.change, 1);
@@ -1744,5 +1740,192 @@ ok("brief me: asked for in English, Roman Urdu and Urdu; anything more is for th
     assert.ok(c.wantsBrief(t), t);
   for (const t of ["", null, "brief me on the clinic project", "what's on today's list for Ali", "today", "aaj doodh lana hai", "What's my balance", "write a brief for the client", "add dentist today at 4", "آج دودھ لانا ہے", "what's on tomorrow"])
     assert.ok(!c.wantsBrief(t), String(t));
+});
+ok("bills: the day a monthly bill falls, whether it's noted, and one whose day has gone by", () => {
+  let n = 0;
+  const m = (note, date, extra = {}) => ({ id: "m" + ++n, created_at: n, data: Object.assign({ type: "expense", amount: 50000, currency: "PKR", category: "Bills & utilities", note, date, recurring: "monthly" }, extra) });
+  const due = (list, today, opts) => c.billsDue(list, today, opts).map((b) => [b.name, b.due, b.days]);
+  const rent = [m("Rent", "2026-11-05")];
+  assert.deepStrictEqual(due(rent, "2026-12-03"), [["Rent", "2026-12-05", 2]]);
+  assert.deepStrictEqual(due(rent, "2026-11-20"), [], "next month's is a way off");
+  assert.deepStrictEqual(due(rent, "2026-12-08"), [["Rent", "2026-12-05", -3]], "its day went by with nothing noted");
+  assert.deepStrictEqual(due(rent, "2026-12-12"), [["Rent", "2026-12-05", -7]]);
+  assert.deepStrictEqual(due(rent, "2026-12-13", { ahead: 40 }), [["Rent", "2027-01-05", 23]], "after a week it stops asking and looks ahead");
+  assert.deepStrictEqual(due(rent, "2027-06-30"), [["Rent", "2027-07-05", 5]], "an old bill never noted again only looks ahead");
+  // noted this month, by hand and not marked monthly: it's paid
+  assert.deepStrictEqual(due(rent.concat([m("rent", "2026-12-04", { recurring: null, amount: 51000 })]), "2026-12-08"), []);
+  // paid a few days early, in the month before: that was December's
+  assert.deepStrictEqual(due([m("Rent", "2026-10-01"), m("Rent", "2026-11-01"), m("Rent", "2026-11-28")], "2026-12-02"), []);
+  // paid two days late once: it still falls on the 1st
+  assert.deepStrictEqual(due([m("Rent", "2026-10-01"), m("Rent", "2026-11-01"), m("Rent", "2026-12-03")], "2026-12-30"), [["Rent", "2027-01-01", 2]]);
+  assert.deepStrictEqual(due([m("Gym", "2027-01-31")], "2027-02-25"), [["Gym", "2027-02-28", 3]], "a 31st falls on the last day");
+  assert.deepStrictEqual(due([m("Insurance", "2026-12-28")], "2026-12-23"), [["Insurance", "2026-12-28", 5]], "an entry ahead of today is when it falls");
+  // with no note, another spend in the same category isn't the bill
+  const plain = [m(undefined, "2026-11-10")];
+  assert.deepStrictEqual(due(plain.concat([m(undefined, "2026-12-08", { recurring: null, amount: 900 })]), "2026-12-09"), [["Bills & utilities", "2026-12-10", 1]]);
+  assert.deepStrictEqual(due(plain.concat([m(undefined, "2026-12-08", { recurring: null })]), "2026-12-09"), [], "the same amount is");
+  assert.deepStrictEqual(due([m("Salary", "2026-11-05", { type: "income" }), m("Milk", "2026-11-05", { paid_from: "f1" })], "2026-12-04"), [], "not income, not someone else's money");
+
+  const list = [m("Rent", "2026-11-05"), m("Salary", "2026-11-01", { type: "income", amount: 200000 }), m("Salary", "2026-12-01", { type: "income", amount: 200000 }), m("Net", "2026-11-30", { amount: 3000 })];
+  const bills = c.monthlyBills(list, "2026-12");
+  assert.deepStrictEqual(bills.map((b) => [b.name, !!b.noted]), [["Rent", false], ["Net", false], ["Salary", true]]);
+  assert.strictEqual(c.billDay(bills[1], "2027-02"), "2027-02-28");
+  assert.strictEqual(c.billEntry(bills[0], "2026-12", "2026-12-20").date, "2026-12-05", "its day");
+  assert.strictEqual(c.billEntry(bills[0], "2026-12", "2026-12-02").date, "2026-12-02", "paid early: today, not a day still to come");
+  assert.strictEqual(c.billMarks(list, list[1]).length, 2, "ending a bill unmarks every month of it");
+});
+
+ok("practice: how a weekly goal is going, and when it's falling behind", () => {
+  const i = (extra = {}) => ({ id: "ar", created_at: new Date(2026, 10, 1).getTime(), data: Object.assign({ name: "Arabic", goal_min: 120 }, extra) });
+  const p = (date, minutes) => ({ data: { interest_id: "ar", date, minutes } });
+  // 2026-12-21 is a Monday
+  const wed = c.practicePace(i(), [p("2026-12-19", 30)], "2026-12-23");
+  assert.deepStrictEqual([wed.done, wed.left, wed.daysLeft, wed.idle, wed.behind], [0, 120, 5, 4, true]);
+  assert.strictEqual(c.paceWord(wed), "2 h to go, 5 days left");
+  assert.strictEqual(c.paceSitting(wed), 25);
+  assert.strictEqual(c.practicePace(i(), [p("2026-12-15", 30)], "2026-12-22").behind, false, "Tuesday is early yet");
+  assert.strictEqual(c.practicePace(i(), [p("2026-12-22", 5)], "2026-12-23").behind, false, "practised yesterday");
+  assert.strictEqual(c.practicePace(i(), [p("2026-12-21", 60)], "2026-12-25").behind, false, "half of it done on Monday");
+  const sun = c.practicePace(i(), [p("2026-12-21", 100)], "2026-12-27");
+  assert.strictEqual(c.paceWord(sun), "20 min to go, last day");
+  assert.strictEqual(c.paceWord(c.practicePace(i(), [p("2026-12-21", 130)], "2026-12-23")), "This week's goal reached");
+  assert.strictEqual(c.practicePace(i({ goal_min: null }), [], "2026-12-23"), null);
+  assert.strictEqual(c.practicePace(i({ archived: true }), [], "2026-12-23"), null);
+  assert.strictEqual(c.practicePace(Object.assign(i(), { created_at: new Date(2026, 11, 22).getTime() }), [], "2026-12-23").behind, false, "added yesterday");
+  assert.deepStrictEqual(c.cleanChange({ op: "create", kind: "interest", data: { name: "Arabic", goal_min: 60, time: "16:30" } }, { today: "2026-12-23", get: () => null }).change.data, { name: "Arabic", goal_min: 60, time: "16:30" });
+  assert.strictEqual(c.describeRecord("interest", { name: "Arabic", goal_min: 60, time: "16:30" }).detail, "1 h a week · at 4:30pm");
+});
+
+ok("nudges: a bill gone by un-noted, and a goal falling behind at the time you practise", () => {
+  const now = new Date(2026, 11, 23, 13, 0).getTime(); // a Wednesday
+  const r = (kind, id, data) => ({ id, kind, created_at: new Date(2026, 10, 1).getTime(), updated_at: 0, deleted: 0, data });
+  const rent = r("money", "rent", { type: "expense", amount: 50000, currency: "PKR", category: "Home", note: "Rent", date: "2026-11-21", recurring: "monthly" });
+  const arabic = r("interest", "ar", { name: "Arabic", goal_min: 120, time: "16:30" });
+  const S = c.cleanNudgeSettings({});
+  const plan = (records, nudges = [], extra = {}) => c.planNudges(Object.assign({ records, nudges, currency: "PKR" }, extra), now, S);
+  const made = plan([rent, arabic]).create.map((x) => x.data);
+  assert.deepStrictEqual(made.map((d) => [d.category, d.text]), [
+    ["money", "Rent (Rs 50,000) was due on Mon 21 Dec and isn't in Money yet. Is it paid?"],
+    ["practice", "Arabic: not started yet, and the goal is 2 h a week. 25 minutes today?"],
+  ]);
+  assert.strictEqual(new Date(made[1].due_at).getHours(), 16, "at the time you like to practise");
+  assert.strictEqual(new Date(made[1].due_at).getMinutes(), 30);
+  const older = r("practice", "p0", { interest_id: "ar", date: "2026-12-19", minutes: 30 });
+  assert.strictEqual(plan([arabic, older]).create[0].data.text, "Arabic: nothing yet of this week's 2 h (last on Sat 19 Dec). 25 minutes today?");
+  // noting the bill and practising end them by themselves
+  const nudges = plan([rent, arabic]).create.map((x) => ({ id: x.id, data: x.data }));
+  const paid = r("money", "rent2", Object.assign({}, rent.data, { date: "2026-12-23" }));
+  const sat = r("practice", "p1", { interest_id: "ar", date: "2026-12-23", minutes: 20 });
+  assert.deepStrictEqual(plan([rent, arabic, paid, sat], nudges).resolve.map((x) => x.data.status), ["done", "done"]);
+  // a full day has no room for practice, and a switched-off kind isn't made
+  const todos = [1, 2, 3, 4].map((k) => r("todo", "t" + k, { title: "Thing " + k, due: "2026-12-23", done: false }));
+  assert.ok(!plan([arabic].concat(todos)).create.some((x) => x.data.category === "practice"));
+  assert.strictEqual(c.planNudges({ records: [arabic], nudges: [], currency: "PKR" }, now, c.cleanNudgeSettings({ categories: { practice: false } })).create.length, 0);
+  // once a week for each: dismissed on Wednesday, it isn't back on Friday
+  const dismissed = nudges.map((x) => ({ id: x.id, data: Object.assign({}, x.data, { status: "dismissed" }) }));
+  assert.ok(!c.planNudges({ records: [arabic], nudges: dismissed, currency: "PKR" }, new Date(2026, 11, 25, 13, 0).getTime(), S).create.length);
+  assert.ok(c.planNudges({ records: [arabic], nudges: dismissed, currency: "PKR" }, new Date(2026, 11, 31, 13, 0).getTime(), S).create.length, "next week it may");
+  // with no time of its own: the late afternoon, which suits a day that starts at noon too
+  const plain = r("interest", "ar", { name: "Arabic", goal_min: 120 });
+  assert.strictEqual(new Date(plan([plain], [], { dayStart: "12:00" }).create[0].data.due_at).getHours(), 17);
+});
+
+ok("attention: a bill gone by is a question under a late to-do; a birthday opens the person", () => {
+  const now = new Date(2026, 11, 23, 14, 0).getTime();
+  const r = (kind, id, data) => ({ id, kind, created_at: new Date(2026, 10, 1).getTime(), updated_at: 0, deleted: 0, data });
+  const world = {
+    todo: [r("todo", "t1", { title: "Call the bank", due: "2026-12-22", done: false })],
+    money: [r("money", "rent", { type: "expense", amount: 50000, currency: "PKR", category: "Home", note: "Rent", date: "2026-11-21", recurring: "monthly" })],
+    person: [r("person", "sara", { name: "Sara", relation: "family" })],
+    date: [r("date", "d1", { title: "Sara's birthday", kind: "birthday", month: 12, day: 25, person_id: "sara", remind: [7] }), r("date", "d2", { title: "Car day", kind: "other", month: 12, day: 26, person_id: "gone", remind: [7] })],
+    interest: [r("interest", "ar", { name: "Arabic", goal_min: 120 })],
+    practice: [r("practice", "p1", { interest_id: "ar", date: "2026-12-20", minutes: 30 })],
+  };
+  const a = c.attention(world, { today: "2026-12-23", now, currency: "PKR" });
+  assert.deepStrictEqual(a.items.map((x) => [x.area, x.title, x.detail]), [
+    ["todo", "Call the bank", "1 day late"],
+    ["bill", "Rent was due 2 days ago", "Rs 50,000 · not noted yet"],
+    ["date", "Sara's birthday in 2 days", undefined],
+    ["date", "Car day in 3 days", undefined],
+    ["practice", "Arabic: behind this week", "goal 2 h a week"],
+  ]);
+  assert.deepStrictEqual(a.items[2].open, { to: "person", id: "sara" });
+  assert.deepStrictEqual(a.items[3].open, { to: "dates" });
+  const b = c.brief(world, { today: "2026-12-23", now, currency: "PKR" });
+  const lines = b.sections.reduce((x, s) => x.concat(s.lines), []);
+  assert.deepStrictEqual(lines.find((l) => l.key.startsWith("date:d1")).open, { to: "person", id: "sara" });
+});
+
+ok("a person's page: their days, plans, money kept apart, to-dos and memories that name them", () => {
+  const today = "2026-12-23";
+  let t = 0;
+  const r = (kind, id, data, extra = {}) => Object.assign({ id, kind, created_at: ++t, updated_at: t, deleted: 0, dirty: 0, data }, extra);
+  const world = {
+    person: [r("person", "sara", { name: "Sara Khan", relation: "sibling", notes: "Lives in Multan" }), r("person", "ali", { name: "Ali", relation: "friend" }), r("person", "ali2", { name: "ali", relation: "work" }), r("person", "me", { name: "Sam", relation: "me" })],
+    date: [r("date", "d1", { title: "Sara's birthday", kind: "birthday", month: 1, day: 5, year: 1995, person_id: "sara", remind: [7] })],
+    event: [r("event", "e1", { title: "Dinner", date: "2026-12-24", time: "20:00", person_id: "sara" }), r("event", "e0", { title: "Lunch", date: "2026-12-01", person_id: "sara" }), r("event", "e2", { title: "Not hers", date: "2026-12-24", person_id: "ali" })],
+    fund: [r("fund", "f1", { from: "Sara", person_id: "sara", purpose: "Groceries", amount: 5000, date: "2026-12-10" }), r("fund", "f2", { from: "sara khan", purpose: "Books", amount: 900, date: "2026-12-01", closed: true }), r("fund", "f3", { from: "Ali", purpose: "Tea", amount: 100, date: "2026-12-01" })],
+    money: [r("money", "m1", { type: "expense", amount: 1000, currency: "PKR", category: "Groceries", date: "2026-12-11", paid_from: "f1" })],
+    owed: [r("owed", "o1", { type: "loan", who: "Sara Khan", amount: 20000, date: "2026-11-01", due: "2026-12-30" })],
+    todo: [r("todo", "t1", { title: "Gift for Sara's birthday", done: false }), r("todo", "t2", { title: "Call Sarah about the car", done: false }), r("todo", "t3", { title: "Ask sara khan for the recipe", done: true })],
+    memory: [r("memory", "k1", { text: "She likes jasmine", related_ids: ["sara"] }), r("memory", "k2", { text: "Sara is allergic to nuts" }), r("memory", "k3", { text: "Sara is travelling", until: "2026-12-20" }), r("memory", "k4", { text: "Ali prefers calls" })],
+  };
+  const v = c.personView("sara", world, today);
+  assert.deepStrictEqual(v.dates.map((d) => [d.next, d.days, d.years]), [["2027-01-05", 13, 32]]);
+  assert.deepStrictEqual([0, 45, 60, 690].map(c.minutesShort), ["0m", "45m", "1h", "11h 30m"]);
+  assert.deepStrictEqual([v.ahead.map((e) => e.id), v.past.map((e) => e.id)], [["e1"], ["e0"]]);
+  assert.deepStrictEqual(v.funds.map((f) => [f.rec.id, f.summary.left]), [["f1", 4000], ["f2", 900]], "by link, or by a name only she has; open first");
+  assert.deepStrictEqual(v.owed.map((o) => [o.rec.id, o.summary.left]), [["o1", 20000]]);
+  assert.deepStrictEqual(v.todos.map((x) => x.id), ["t1"], "Sarah isn't Sara, and a done one isn't open");
+  assert.deepStrictEqual(v.memories.map((x) => x.id), ["k2", "k1"], "linked or naming her; ended ones left out");
+  assert.deepStrictEqual(c.personHeads(v, "PKR", today), ["Birthday in 13 days", "Dinner tomorrow", "Rs 4,000 of theirs with you", "Rs 20,000 of yours lent to them"]);
+  const lines = c.personLines(v, "PKR", today);
+  assert.ok(lines.some((l) => l.startsWith("Their money for groceries: Rs 4,000 left with you")) && lines.includes("Notes: Lives in Multan"), lines.join("\n"));
+  // two people called Ali: a hisaab with only the name could be either's, and isn't guessed
+  assert.deepStrictEqual([c.personView("ali", world, today).funds.length, c.personView("ali", world, today).ahead.length], [0, 1]);
+  const me = c.personView("me", world, today);
+  assert.deepStrictEqual([me.todos.length, me.memories.length, me.funds.length], [0, 0, 0]);
+  assert.strictEqual(c.personView("nobody", world, today), null);
+
+  // who a message is about: a whole name beats a shared first one, "my wife" is whoever that is
+  const kin = [...world.person, r("person", "sara2", { name: "Sara Malik", relation: "work" }), r("person", "zoya", { name: "Zoya", relation: "wife" })];
+  const about = (text) => c.peopleIn(text, kin).map((p) => p.id);
+  assert.deepStrictEqual(about("What does Sara Khan like?"), ["sara"]);
+  assert.deepStrictEqual(about("sara ko kya dena hai?"), ["sara", "sara2"], "either Sara: both");
+  assert.deepStrictEqual([about("What should I get my wife's mother?"), about("meri biwi ki salgirah kab hai"), about("the wife of the owner")], [["zoya"], ["zoya"], []]);
+  assert.deepStrictEqual([about("Sam, what's on today?"), about("Sarah called"), about("")], [[], [], []], "not yourself, not part of a word");
+
+  // dates to start with come from the people you've added, closest first
+  assert.deepStrictEqual(c.dateStarters([], []).map((x) => x.label), ["My birthday", "An anniversary"]);
+  assert.deepStrictEqual([["birthday", { name: "Ali", relation: "brother" }], ["anniversary", { name: "Ali", relation: "brother" }], ["birthday", { name: "Sam", relation: "me" }], ["birthday"], ["other", { name: "Ali", relation: "friend" }]].map((x) => c.dateTitle(x[0], x[1])), ["Ali's birthday", "Ali's anniversary", "My birthday", "Birthday", ""]);
+  assert.deepStrictEqual(c.dateStarters(world.person, world.date).map((x) => [x.label, x.init.person_id]), [["My birthday", "me"], ["Ali's birthday", "ali"], ["An anniversary", undefined]]);
+  assert.deepStrictEqual(c.dateStarters([], [r("date", "x", { title: "My birthday", kind: "birthday", month: 1, day: 1 }), r("date", "y", { title: "Ours", kind: "anniversary", month: 1, day: 1 })]), []);
+});
+
+ok("a project's page: who it's for, weeks of time, what's owed, what it runs on; a client's total", () => {
+  const today = "2026-12-23";
+  let t = 0;
+  const r = (kind, id, data) => ({ id, kind, created_at: ++t, updated_at: t, deleted: 0, dirty: 0, data });
+  const world = {
+    project: [r("project", "p1", { name: "Shop site", client_id: "c1", status: "active", rate: 5000, rate_unit: "hour", due: "2026-12-30" }), r("project", "p2", { name: "Logo", client_id: "c1", status: "done", rate: 300, rate_unit: "fixed", currency: "USD" }), r("project", "p3", { name: "Idea", client_id: "c1", status: "idea", rate: 9000, rate_unit: "fixed" })],
+    client: [r("client", "c1", { name: "Acme", phone: "123" })],
+    work_log: [r("work_log", "w1", { project_id: "p1", type: "time", date: "2026-12-22", minutes: 120 }), r("work_log", "w2", { project_id: "p1", type: "time", date: "2026-12-10", minutes: 60, billable: false }), r("work_log", "w3", { project_id: "p1", type: "time", date: "2026-10-01", minutes: 60 }), r("work_log", "w4", { project_id: "p1", type: "payment", date: "2026-12-01", amount: 5000 })],
+    domain: [r("domain", "dm1", { name: "shop.example", project_id: "p1", server_id: "s1" }), r("domain", "dm2", { name: "old.example", project_id: "p1", gone: true })],
+    server: [r("server", "s1", { name: "box-1" }), r("server", "s2", { name: "box-2" })],
+    todo: [r("todo", "t1", { title: "Send the shop site invoice", done: false }), r("todo", "t2", { title: "Icons", tags: ["shopsite"], done: false }), r("todo", "t3", { title: "Shop for milk", done: false })],
+    memory: [r("memory", "k1", { text: "Launch after the sale", related_ids: ["p1"] })],
+  };
+  const v = c.projectView("p1", world, today);
+  assert.strictEqual(v.client.data.name, "Acme");
+  assert.deepStrictEqual(v.logs.map((l) => l.id), ["w1", "w2", "w4", "w3"]);
+  assert.deepStrictEqual(v.owed, { worth: 15000, paid: 5000, owed: 10000 });
+  assert.deepStrictEqual(v.weeks.map((w) => [w.week, w.billable, w.other]).slice(-3), [["2026-12-07", 0, 60], ["2026-12-14", 0, 0], ["2026-12-21", 120, 0]]);
+  assert.strictEqual(v.weeks.length, 8);
+  assert.deepStrictEqual([v.domains.map((d) => d.id), v.servers.map((s) => s.id)], [["dm1"], ["s1"]]);
+  assert.deepStrictEqual(v.todos.map((x) => x.id), ["t1", "t2"]);
+  assert.deepStrictEqual(v.memories.map((x) => x.id), ["k1"]);
+  assert.strictEqual(c.projectLine(v, "PKR", today), "Shop site: for Acme; active; due 30 Dec (in 7 days); 2 h this week, 4 h in all; Rs 10,000 still to be paid of Rs 15,000 (3 h billable at Rs 5,000 an hour); on shop.example (box-1) (id p1)");
+  assert.deepStrictEqual(c.clientSummary("c1", world, today, "PKR"), { projects: 3, going: 2, thisWeek: 120, owed: [{ amount: 10000, currency: "PKR" }, { amount: 300, currency: "USD" }] });
+  assert.strictEqual(c.projectView("nope", world, today), null);
 });
 console.log(`core: ${n} checks passed`);

@@ -1,24 +1,28 @@
 // One project: its timer (start it when you start; stopping it opens "Log time" with the minutes),
-// what the work is worth and what's been paid, the hours of the last eight weeks, its links and
-// domains, and its whole log of time and payments.
+// what the work is worth and what's been paid, the hours of the last eight weeks, its whole log of
+// time and payments, who it's for and how to reach them, what it runs on (its domains and the
+// servers they're on), and the to-dos and memories that name it (core's projectView, the same as
+// the phone's page).
 import { useMemo } from "react";
 import { motion } from "motion/react";
 import clsx from "clsx";
-import { ArrowLeft, Banknote, Briefcase, CheckCircle2, Clock, Code2, ExternalLink, Globe, Pencil, Play, RefreshCw, Square, Trash2, Wallet } from "lucide-react";
-import { isoDate, minutesInWords, projectOwed, projectStats, daysWord, renewal, type Rec } from "@myapp/core";
+import { ArrowLeft, Banknote, Brain, Briefcase, CheckCircle2, CheckSquare, Clock, Code2, Copy, ExternalLink, Globe, Mail, Pencil, Play, Plus, RefreshCw, Server, Square, Trash2, UserRound, Wallet } from "lucide-react";
+import { isoDate, minutesInWords, daysWord, renewal, type Rec } from "@myapp/core";
 import { Button, Card, CardTitle, Empty, IconButton, Stat, Tag, toast, useContextMenu } from "@/components/ui";
 import { ColumnChart, Legend } from "@/components/charts";
 import { statusWord } from "@/components/forms/WorkEditors";
-import { useList, useRecords } from "@/store/records";
+import { MemoryRows } from "@/components/MemoryRows";
+import { useRecords } from "@/store/records";
 import { useSettings } from "@/store/settings";
 import { edit } from "@/store/ui";
-import { elapsed, minutesShort, removeProject, removeWorkLog, startTimer, stopTimer, weeklyHours } from "@/lib/work";
+import { useProjectView } from "@/lib/about";
+import { elapsed, minutesShort, removeProject, removeWorkLog, startTimer, stopTimer, weekColumns } from "@/lib/work";
 import { usePageKeys } from "@/lib/keys";
 import { navigate } from "@/lib/router";
 import { bridge } from "@/lib/bridge";
 import { useNow } from "@/lib/clock";
 import { useWindowActive } from "@/lib/activity";
-import { money, shortDate } from "@/lib/format";
+import { dayWord, money, shortDate } from "@/lib/format";
 import { rise } from "@/theme/motion";
 
 const HOUR_SERIES = [
@@ -37,14 +41,11 @@ function Elapsed({ from }: { from: number }) {
 
 export default function WorkProject({ params }: { params: Record<string, string> }) {
   const project = useRecords((s) => s.byId[params.id] as Rec<"project"> | undefined);
-  const clients = useList("client");
-  const allLogs = useList("work_log");
-  const domains = useList("domain");
   const currency = useSettings((s) => s.currency);
   const today = isoDate();
   const ctx = useContextMenu();
-  const logs = useMemo(() => allLogs.filter((l) => l.data.project_id === params.id).sort((a, b) => b.data.date.localeCompare(a.data.date) || b.created_at - a.created_at), [allLogs, params.id]);
-  const weeks = useMemo(() => weeklyHours(logs, today), [logs, today]);
+  const v = useProjectView(params.id, today);
+  const weeks = useMemo(() => weekColumns(v?.weeks || []), [v?.weeks]);
 
   usePageKeys(
     (e) => {
@@ -59,7 +60,7 @@ export default function WorkProject({ params }: { params: Record<string, string>
     [project],
   );
 
-  if (!project || project.deleted) {
+  if (!project || project.deleted || !v) {
     return (
       <div className="grid h-full place-items-center px-8" data-testid="work-project">
         <Empty icon={Briefcase} title="This project isn't here" body="It may have been removed." action={<Button onClick={() => navigate("/work")}>Back to Work</Button>} />
@@ -67,12 +68,11 @@ export default function WorkProject({ params }: { params: Record<string, string>
     );
   }
   const p = project.data;
-  const s = projectStats(logs, project.id, today);
-  const owed = projectOwed(p, logs, project.id);
-  const client = p.client_id ? clients.find((c) => c.id === p.client_id) : undefined;
+  const { logs, stats: s, owed, client } = v;
+  const cur = p.currency || currency;
   const running = typeof p.timer_from === "number" ? p.timer_from : null;
   const dueIn = p.due && p.status !== "done" ? renewal(p.due, today, 7) : null;
-  const mine = domains.filter((d) => d.data.project_id === project.id && !d.data.gone);
+  const copy = (what: string, value: string) => (bridge.clipboard.write(value), toast(`${what} copied`));
 
   function timer(r: Rec<"project">) {
     if (typeof r.data.timer_from === "number") edit("work_log", null, { type: "time", project_id: r.id, minutes: stopTimer(r) });
@@ -145,8 +145,8 @@ export default function WorkProject({ params }: { params: Record<string, string>
               icon={Wallet}
               tone={owed && owed.owed > 0 ? "var(--c-warn)" : "var(--c-success)"}
               value={owed ? owed.owed : s.paid}
-              format={(n) => money(Math.round(n * 100) / 100, currency)}
-              sub={owed ? `${money(owed.paid, currency)} paid of ${money(owed.worth, currency)}` : p.rate ? undefined : "No rate set"}
+              format={(n) => money(Math.round(n * 100) / 100, cur)}
+              sub={owed ? `${money(owed.paid, cur)} paid of ${money(owed.worth, cur)}` : p.rate ? undefined : "No rate set"}
             />
           </motion.div>
         </div>
@@ -187,7 +187,7 @@ export default function WorkProject({ params }: { params: Record<string, string>
                         </span>
                         {l.data.money_id && <Tag tone="success">in Money</Tag>}
                         <span className={clsx("w-[86px] text-right text-[13px] font-semibold tnum", l.data.type === "payment" && "text-success")}>
-                          {l.data.type === "payment" ? `+${money(l.data.amount || 0, currency)}` : minutesShort(l.data.minutes || 0)}
+                          {l.data.type === "payment" ? `+${money(l.data.amount || 0, cur)}` : minutesShort(l.data.minutes || 0)}
                         </span>
                       </button>
                     ))}
@@ -223,7 +223,7 @@ export default function WorkProject({ params }: { params: Record<string, string>
                 </div>
                 <dl className="grid grid-cols-[96px_1fr] gap-x-3 gap-y-2 text-[13px]">
                   <dt className="text-text3">Paid</dt>
-                  <dd>{p.rate ? (p.rate_unit === "fixed" ? `${money(p.rate, p.currency || currency)} for the job` : `${money(p.rate, p.currency || currency)} an hour`) : "Not set"}</dd>
+                  <dd>{p.rate ? (p.rate_unit === "fixed" ? `${money(p.rate, cur)} for the job` : `${money(p.rate, cur)} an hour`) : "Not set"}</dd>
                   {p.start && (
                     <>
                       <dt className="text-text3">Started</dt>
@@ -268,24 +268,76 @@ export default function WorkProject({ params }: { params: Record<string, string>
                 )}
               </Card>
             </motion.div>
-            {mine.length > 0 && (
+            {client && (
               <motion.div {...rise(6)}>
-                <Card>
-                  <CardTitle title="Domains" icon={Globe} />
+                <Card data-testid="project-client">
+                  <CardTitle title="Who it's for" icon={UserRound} action={<IconButton icon={Pencil} label={`Edit ${client.data.name}`} size="sm" onClick={() => edit("client", client)} />} />
+                  <div className="text-[13.5px] font-medium">{client.data.name}</div>
+                  {client.data.company && <div className="text-[12px] text-text3">{client.data.company}</div>}
+                  {(client.data.email || client.data.phone) && (
+                    <div className="mt-3 flex flex-wrap gap-1.5">
+                      {client.data.email && (
+                        <Button size="sm" icon={Mail} onClick={() => void bridge.app.openExternal(`mailto:${client.data.email}`)}>
+                          Email
+                        </Button>
+                      )}
+                      {client.data.phone && (
+                        <Button size="sm" icon={Copy} onClick={() => copy("Number", client.data.phone!)}>
+                          {client.data.phone}
+                        </Button>
+                      )}
+                    </div>
+                  )}
+                </Card>
+              </motion.div>
+            )}
+            {(v.domains.length > 0 || v.servers.length > 0) && (
+              <motion.div {...rise(6)}>
+                <Card data-testid="runs-on">
+                  <CardTitle title="Runs on" icon={Globe} />
                   <div className="-mx-2 flex flex-col">
-                    {mine.map((d) => {
+                    {v.domains.map((d) => {
                       const r = renewal(d.data.expires_on, today);
                       return (
                         <button key={d.id} type="button" onClick={() => edit("domain", d)} className="flex items-center gap-2 rounded-[10px] px-2 py-1.5 text-left hover:bg-hover">
+                          <Globe size={14} className="shrink-0 text-text3" />
                           <span className="min-w-0 flex-1 truncate font-mono text-[12.5px]">{d.data.name}</span>
                           <span className={clsx("text-[11.5px]", r.state === "past" ? "text-danger" : r.state === "soon" ? "text-warn" : "text-text3")}>{d.data.auto_renew ? "Renews itself" : r.days != null ? `Expires ${daysWord(r.days)}` : ""}</span>
                         </button>
                       );
                     })}
+                    {v.servers.map((sv) => (
+                      <button key={sv.id} type="button" onClick={() => edit("server", sv)} className="flex items-center gap-2 rounded-[10px] px-2 py-1.5 text-left hover:bg-hover">
+                        <Server size={14} className="shrink-0 text-text3" />
+                        <span className="min-w-0 flex-1 truncate text-[13px]">{sv.data.name}</span>
+                        <span className="truncate font-mono text-[11.5px] text-text3">{sv.data.host || sv.data.provider}</span>
+                      </button>
+                    ))}
                   </div>
                 </Card>
               </motion.div>
             )}
+            {v.todos.length > 0 && (
+              <motion.div {...rise(7)}>
+                <Card data-testid="project-todos">
+                  <CardTitle title="To do" icon={CheckSquare} sub={v.todos.length > 6 ? `${v.todos.length} name it` : undefined} />
+                  <div className="-mx-2 flex flex-col">
+                    {v.todos.slice(0, 6).map((t) => (
+                      <button key={t.id} type="button" onClick={() => edit("todo", t)} className="flex items-center gap-2 rounded-[10px] px-2 py-1.5 text-left hover:bg-hover">
+                        <span className="min-w-0 flex-1 truncate text-[13px]">{t.data.title}</span>
+                        <span className={clsx("text-[11.5px]", t.data.due && t.data.due < today ? "text-warn" : "text-text3")}>{t.data.due ? dayWord(t.data.due, today) : "No date"}</span>
+                      </button>
+                    ))}
+                  </div>
+                </Card>
+              </motion.div>
+            )}
+            <motion.div {...rise(7)}>
+              <Card data-testid="project-memories">
+                <CardTitle title="The assistant remembers" icon={Brain} action={<IconButton icon={Plus} label={`Remember something about ${p.name}`} size="sm" onClick={() => edit("memory", null, { about: project.id, name: p.name })} />} />
+                <MemoryRows list={v.memories} max={6} empty="What was agreed, how it's set up, what to watch for: it's brought up when you ask about this project." />
+              </Card>
+            </motion.div>
           </div>
         </div>
       </div>

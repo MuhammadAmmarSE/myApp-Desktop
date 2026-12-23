@@ -3,16 +3,17 @@
 // I focus on?" has one answer everywhere. Each part says when its thing is due and how much missing
 // it costs; one score puts them in order, so a birthday never comes before an overdue bill and
 // practice only shows on a light day. Pure: give it records and the day, get the list.
+import { billsDue } from "./bills";
 import { currentPapers, latestOdometer, paperStatus, serviceDue } from "./car";
-import { daysBetween, isoDate, isoTime, nextOccurrence, yearsAt } from "./dates";
+import { daysBetween, isoTime, nextOccurrence, yearsAt } from "./dates";
 import { groupNumber, money, plural } from "./format";
 import { fundSummary } from "./funds";
 import type { CarData, CarLogData, DateData, DomainData, EventData, FundData, InterestData, ItemData, MoneyData, NoteData, OwedData, PersonData, PracticeData, ProjectData, ReminderData, ServerData, ThingData, TodoData, WordData, WorkLogData } from "./kinds";
 import { owedSummary } from "./owed";
-import { addMonths, warrantyStatus } from "./things";
+import { warrantyStatus } from "./things";
 import { moneyPace } from "./today";
-import { dueWords } from "./interests";
-import { projectOwed, renewalsDue } from "./work";
+import { dueWords, practicePace } from "./interests";
+import { minutesInWords, projectOwed, renewalsDue } from "./work";
 
 type R<D> = { id: string; data: D; deleted?: unknown; created_at?: number };
 
@@ -20,7 +21,7 @@ export type AttentionArea = "todo" | "bill" | "renewal" | "car" | "thing" | "dat
 
 // Where an item leads. Each app turns it into its own route (the phone's /car, the computer's #/car).
 export interface AttentionOpen {
-  to: "todos" | "money" | "work" | "project" | "car" | "things" | "dates" | "owed" | "fund" | "interests" | "review" | "notes" | "plans" | "lists" | "nudges";
+  to: "todos" | "money" | "work" | "project" | "car" | "things" | "dates" | "person" | "owed" | "fund" | "interests" | "review" | "notes" | "plans" | "lists" | "nudges";
   id?: string;
   tab?: string; // work: "domains" or "servers"; todos: "late"
 }
@@ -137,20 +138,21 @@ export function attention(world: AttentionWorld, opts: AttentionOptions): Attent
       add({ key: `todo:${t.id}`, area: "todo", title: t.data.title, detail: lateWord(days), days, ids: [t.id], open: { to: "todos", tab: "late" }, boost: t.data.priority === "high" ? 10 : 0 });
     }
 
-  // monthly bills coming due this week: the newest entry of each bill says when the next one falls
-  const bills = new Map<string, R<MoneyData>>();
-  for (const m of live(world.money)) {
-    if (m.data.recurring !== "monthly" || m.data.type !== "expense" || m.data.paid_from || (m.data.currency || currency) !== currency) continue;
-    const name = (m.data.note || m.data.category || "").trim().toLowerCase();
-    const prev = bills.get(name);
-    if (!prev || m.data.date > prev.data.date) bills.set(name, m);
-  }
-  for (const m of bills.values()) {
-    let next = m.data.date > today ? m.data.date : addMonths(m.data.date, 1);
-    while (next < today) next = addMonths(next, 1);
-    const days = daysBetween(today, next);
-    if (days > 7) continue;
-    add({ key: `bill:${m.id}:${next}`, area: "bill", title: `${m.data.note || m.data.category} bill due ${inWord(days)}`, detail: money(m.data.amount, m.data.currency || currency), days, ids: [m.id], open: { to: "money" } });
+  // monthly bills falling due this week, and ones whose day has just gone by with nothing noted. The
+  // app can't know a bill was paid somewhere else, so a late one is a question: after a late to-do
+  for (const b of billsDue(live(world.money) as R<MoneyData>[], today)) {
+    const cost = money(b.amount, b.latest.data.currency || currency);
+    add({
+      key: `bill:${b.latest.id}:${b.due}`,
+      area: "bill",
+      title: b.days < 0 ? `${b.name} was due ${agoWord(b.days)}` : `${b.name} bill due ${inWord(b.days)}`,
+      detail: b.days < 0 ? `${cost} · not noted yet` : cost,
+      days: b.days,
+      tone: "warn",
+      ids: [b.latest.id],
+      open: { to: "money" },
+      boost: b.days < 0 ? -20 : 0,
+    });
   }
 
   // domains and servers: a lapsed domain takes a site down
@@ -198,7 +200,7 @@ export function attention(world: AttentionWorld, opts: AttentionOptions): Attent
     const years = yearsAt(d.data.year, next);
     const who = d.data.person_id ? names.get(d.data.person_id) : "";
     const age = years && years > 0 ? (d.data.kind === "birthday" ? `turns ${years}` : d.data.kind === "anniversary" ? plural(years, "year") : "") : "";
-    add({ key: `date:${d.id}:${next}`, area: "date", title: `${d.data.title} ${inWord(days)}`, detail: [who && !d.data.title.includes(who) ? who : "", age].filter(Boolean).join(" · ") || undefined, days, tone: "accent", ids: [d.id], open: { to: "dates" } });
+    add({ key: `date:${d.id}:${next}`, area: "date", title: `${d.data.title} ${inWord(days)}`, detail: [who && !d.data.title.includes(who) ? who : "", age].filter(Boolean).join(" · ") || undefined, days, tone: "accent", ids: [d.id], open: who ? { to: "person", id: d.data.person_id! } : { to: "dates" } });
   }
 
   // projects: past or near their due day; finished but not fully paid; a timer left running
@@ -243,15 +245,13 @@ export function attention(world: AttentionWorld, opts: AttentionOptions): Attent
     add({ key: `hisaab:${f.id}`, area: "hisaab", title: `Settle ${what}`, detail: `${left} · nothing on it for ${idle} days`, days: null, tone: "accent", ids: [f.id], open: { to: "fund", id: f.id } });
   }
 
-  // practice you meant to keep up: a weekly goal and nothing for five days or more
+  // practice you meant to keep up: a weekly goal with nothing for five days, or well behind this week
   const practice = live(world.practice);
   for (const i of live(world.interest)) {
-    if (i.data.archived || !(i.data.goal_min && i.data.goal_min > 0)) continue;
-    const mine = practice.filter((p) => p.data.interest_id === i.id && p.data.date <= today);
-    const last = mine.reduce<string | null>((m, p) => (!m || p.data.date > m ? p.data.date : m), null);
-    const since = last ? daysBetween(last, today) : i.created_at ? daysBetween(isoDate(new Date(i.created_at)), today) : 0;
-    if (since < 5) continue;
-    add({ key: `practice:${i.id}`, area: "practice", title: last ? `${i.data.name}: no practice for ${since} days` : `${i.data.name}: not practised yet`, detail: `goal ${plural(i.data.goal_min, "min")} a week`, days: null, tone: "accent", ids: [i.id], open: { to: "interests" }, boost: Math.min(10, since - 5) });
+    const p = practicePace(i, practice, today);
+    if (!p || !(p.idle >= 5 || p.behind)) continue;
+    const title = p.idle < 5 ? `${i.data.name}: behind this week` : p.last ? `${i.data.name}: no practice for ${p.idle} days` : `${i.data.name}: not practised yet`;
+    add({ key: `practice:${i.id}`, area: "practice", title, detail: p.done ? `${minutesInWords(p.done)} of ${minutesInWords(p.goal)} this week` : `goal ${minutesInWords(p.goal)} a week`, days: null, tone: "accent", ids: [i.id], open: { to: "interests" }, boost: Math.max(0, Math.min(10, p.idle - 5)) });
   }
   const words = dueWords(live(world.word) as any, today).length;
   if (words >= 5) add({ key: "words", area: "words", title: `${words} words to go over`, days: null, tone: "accent", ids: [], open: { to: "review" } });

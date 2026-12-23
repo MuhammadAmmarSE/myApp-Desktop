@@ -14,6 +14,7 @@ import {
   inListOrder,
   isoDate,
   buyableItems,
+  dateTitle,
   itemLabel,
   itemsOfMoney,
   nameWithoutQty,
@@ -390,13 +391,13 @@ function MoneyForm({ rec, preset, close }: FormProps<"money">) {
   const [category, setCategory] = useState(d.category || preset?.category || "");
   const [note, setNote] = useState(d.note || preset?.note || "");
   const [date, setDate] = useState<string>(d.date || preset?.date || isoDate());
-  const [account, setAccount] = useState<NonNullable<MoneyData["account"]>>(d.account || "cash");
-  const [monthly, setMonthly] = useState(d.recurring === "monthly");
+  const [account, setAccount] = useState<NonNullable<MoneyData["account"]>>(d.account || preset?.account || "cash");
+  const [monthly, setMonthly] = useState((rec ? d : preset || {}).recurring === "monthly");
   // a purchase out of money someone gave you: it goes on their hisaab, not in your spending
   const fundId: string | undefined = d.paid_from || preset?.paid_from || undefined;
   const fund = useRecords((s) => (fundId ? (s.byId[fundId] as Rec<"fund"> | undefined) : undefined));
   const cats: readonly string[] = type === "income" ? INCOME_CATEGORIES : EXPENSE_CATEGORIES;
-  const cur = d.currency || currency;
+  const cur = d.currency || preset?.currency || currency;
   // several things off your lists bought together for this one price: every one of them, by name
   // (the note names only the first few)
   const listItems = useList("item");
@@ -448,8 +449,9 @@ function MoneyForm({ rec, preset, close }: FormProps<"money">) {
   const pots = usePots();
   const presetPot: string | null = preset?.pot_id || null;
   const [potId, setPotId] = useState<string | null>(rec ? d.pot_id || null : presetPot);
-  const [potTouched, setPotTouched] = useState(!!rec || !!presetPot);
-  const [split, setSplit] = useState<Record<string, number | null>>(splitAsNumbers(d.split));
+  // a bill noted again keeps what it was, out of no pot too
+  const [potTouched, setPotTouched] = useState(!!rec || !!presetPot || preset?.recurring === "monthly");
+  const [split, setSplit] = useState<Record<string, number | null>>(splitAsNumbers(d.split || preset?.split));
   const [splitTouched, setSplitTouched] = useState(!!rec);
   const value = Number(amount) || 0;
   const potsHere = !fundId && pots.rows.length > 0;
@@ -621,13 +623,13 @@ function MoneyForm({ rec, preset, close }: FormProps<"money">) {
 
 // ---------------- money given to you to spend (a hisaab) ----------------
 const PURPOSES = ["Groceries", "Medicine", "Bills", "Shopping", "Household"];
-function FundForm({ rec, close }: FormProps<"fund">) {
+function FundForm({ rec, preset, close }: FormProps<"fund">) {
   const currency = useSettings((s) => s.currency);
   const peopleRecs = useList("person");
   const people = peopleRecs.map((p) => ({ id: p.id, name: p.data.name, relation: p.data.relation }));
   const d = rec?.data || {};
   const [amount, setAmount] = useState<number | null>(d.amount ?? null);
-  const [from, setFrom] = useState<string>(d.from || "");
+  const [from, setFrom] = useState<string>(d.from || preset?.from || "");
   const [purpose, setPurpose] = useState<string>(d.purpose || "");
   const [date, setDate] = useState<string>(d.date || isoDate());
   const [notes, setNotes] = useState<string>(d.notes || "");
@@ -939,7 +941,7 @@ function DateForm({ rec, preset, close }: FormProps<"date">) {
   const [year, setYear] = useState<number | null>(d.year ?? null);
   const [remind, setRemind] = useState<number[]>(d.remind || [7, 1, 0]);
   const person = people.find((p) => p.id === personId);
-  const suggested = person ? (person.data.relation === "me" ? `My ${KIND_LABEL[kind].toLowerCase()}` : `${person.data.name}'s ${KIND_LABEL[kind].toLowerCase()}`) : KIND_LABEL[kind];
+  const suggested = dateTitle(kind, person?.data);
   const shown = touched ? title : suggested;
   const maxDay = month ? new Date(2024, month, 0).getDate() : 31;
   const ok = !!month && !!day && day <= maxDay && !!shown.trim();
@@ -985,7 +987,7 @@ function DateForm({ rec, preset, close }: FormProps<"date">) {
             setTouched(true);
             setTitle(v);
           }}
-          placeholder="e.g. Mum's birthday"
+          placeholder={kind === "other" ? "e.g. Graduation, first day at work" : "e.g. Mum's birthday"}
         />
       </Field>
       <div className="grid grid-cols-[1.4fr_0.8fr_1fr] gap-3">
@@ -1455,7 +1457,7 @@ const FORMS: Record<EditKind, (p: FormProps<any>) => React.ReactElement> = {
   join: ({ rec, close }) => <JoinPurchaseForm rec={rec} close={close} />,
   owed: ({ rec, preset, close }) => <OwedForm rec={rec} preset={preset} close={close} />,
   owed_step: ({ preset, close }) => <OwedStepForm preset={preset} close={close} />,
-  memory: ({ rec, close }) => <MemoryForm rec={rec} close={close} />,
+  memory: ({ rec, preset, close }) => <MemoryForm rec={rec} preset={preset} close={close} />,
 };
 
 // "Took some back from Abu" / "Ali paid back"

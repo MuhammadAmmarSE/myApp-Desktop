@@ -1,12 +1,13 @@
 // What should ring, worked out from the records: the same list the phone schedules (reminders,
 // events before they start, timed to-dos, birthdays and anniversaries, the car's papers and service,
-// warranties ending). The main process shows them at the right time, even with the window closed.
-import { addDays, currentPapers, groupNumber, isoDate, nextOccurrence, nudgeAlerts, PAPER_REMIND, parseDate, pruneSent, RENEW_REMIND, toEpoch, WARRANTY_REMIND, yearsAt } from "@myapp/core";
+// warranties ending, domains and servers, monthly bills, and money you lent coming back). The main
+// process shows them at the right time, even with the window closed.
+import { addDays, billsDue, currentPapers, groupNumber, isoDate, money, nextOccurrence, nudgeAlerts, owedSummary, PAPER_REMIND, parseDate, pruneSent, RENEW_REMIND, toEpoch, WARRANTY_REMIND, yearsAt } from "@myapp/core";
 import type { Alert } from "@shared/ipc";
 import { useRecords } from "@/store/records";
 import { useSettings } from "@/store/settings";
 import { nudgeSettingsNow } from "./profile";
-import { openTarget } from "@/lib/nudges";
+import { dateHref, openTarget } from "@/lib/nudges";
 import { bridge } from "@/lib/bridge";
 
 const HORIZON_MS = 60 * 86400000;
@@ -44,7 +45,7 @@ export function upcomingAlerts(now = Date.now()): Alert[] {
       const day = parseDate(next);
       day.setDate(day.getDate() - before);
       day.setHours(DATE_HOUR, 0, 0, 0);
-      if (within(day.getTime())) out.push({ at: day.getTime(), title: `${what} ${label(before)}`, body: who ? `For ${who}` : "Coming up", url: "/people" });
+      if (within(day.getTime())) out.push({ at: day.getTime(), title: `${what} ${label(before)}`, body: who ? `For ${who}` : "Coming up", url: dateHref(d) });
     }
   }
   // My car: each paper's latest renewal rings before it expires; a service rings before its date
@@ -93,6 +94,24 @@ export function upcomingAlerts(now = Date.now()): Alert[] {
       if (within(at)) out.push({ at, title: `${s.data.name}'s bill is due ${label(before)}`, body: s.data.provider ? `At ${s.data.provider}` : "The server's next bill", url: "/work?tab=servers" });
     }
   }
+  // Monthly bills: the day before and the day itself, until this month's is noted
+  const currency = useSettings.getState().currency;
+  for (const b of billsDue(lists.money, today, { ahead: 60, late: 0 })) {
+    for (const before of [1, 0]) {
+      const at = at9(addDays(b.due, -before));
+      if (within(at)) out.push({ at, title: `${b.name} due ${label(before)}`, body: `${money(b.amount, b.latest.data.currency || currency)} · note it in Money once it's paid`, url: "/money" });
+    }
+  }
+  // Money you lent: the day before and the day it's due back (only while something is still owed)
+  for (const o of lists.owed) {
+    if (o.data.type !== "loan" || o.data.closed || !o.data.due) continue;
+    const left = owedSummary(o).left;
+    if (!(left > 0)) continue;
+    for (const before of [1, 0]) {
+      const at = at9(addDays(o.data.due, -before));
+      if (within(at)) out.push({ at, title: `${o.data.who} pays you back ${label(before)}`, body: `${money(left, o.data.currency || currency)} still with them`, url: `/owed/${o.id}` });
+    }
+  }
   return out
     .sort((a, b) => a.at - b.at)
     .slice(0, MAX)
@@ -130,7 +149,7 @@ export function nudgeAlertList(now = Date.now()): Alert[] {
 // the kinds what rings is made from (above, and what a nudge opens: it may be about anything, but
 // only whether that record is still there changes its link, which a change to it re-checks)
 // (the profile too: nudges keep to quiet hours that can follow your day)
-export const ALERT_KINDS = ["reminder", "event", "todo", "date", "person", "car", "car_log", "thing", "domain", "server", "nudge", "profile"] as const;
+export const ALERT_KINDS = ["reminder", "event", "todo", "date", "person", "car", "car_log", "thing", "domain", "server", "money", "owed", "nudge", "profile"] as const;
 const watched = () => {
   const lists = useRecords.getState().lists;
   return ALERT_KINDS.map((k) => lists[k] as unknown[]);

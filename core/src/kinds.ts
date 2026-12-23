@@ -269,6 +269,7 @@ export interface DomainData {
 export interface InterestData {
   name: string;
   goal_min?: number | null; // minutes a week you'd like to spend on it
+  time?: string | null; // HH:mm you like to practise: a goal falling behind is brought up then
   notes?: string;
   archived?: boolean;
   [k: string]: unknown;
@@ -450,7 +451,7 @@ export type NudgeKind = (typeof NUDGE_KINDS)[number];
 export const NUDGE_STATUSES = ["pending", "seen", "done", "snoozed", "dismissed"] as const;
 export type NudgeStatus = (typeof NUDGE_STATUSES)[number];
 // what a nudge is about, for the per-category switches
-export const NUDGE_CATEGORIES = ["todos", "events", "dates", "money", "hisaab", "loans", "assistant"] as const;
+export const NUDGE_CATEGORIES = ["todos", "events", "dates", "money", "hisaab", "loans", "practice", "assistant"] as const;
 export type NudgeCategory = (typeof NUDGE_CATEGORIES)[number];
 // About you: one record for the whole account (id "profile_me"), so the assistant and every device know
 // what to call you, how you like answers and what your day looks like. Nothing in it is required.

@@ -158,7 +158,7 @@ export function brief(world: BriefWorld, opts: BriefOptions): Brief {
     const who = d.data.person_id ? names.get(d.data.person_id) || "" : "";
     const age = years && years > 0 ? (d.data.kind === "birthday" ? `turns ${years}` : d.data.kind === "anniversary" ? plural(years, "year") : "") : "";
     const detail = [who && !d.data.title.includes(who) ? who : "", age].filter(Boolean).join(" · ");
-    const line: BriefLine = { key: `date:${d.id}:${next}`, area: "date", title: d.data.title, detail: [days ? dayWord(next, today) : "Today", detail].filter(Boolean).join(" · "), tone: "accent", ids: [d.id], open: { to: "dates" } };
+    const line: BriefLine = { key: `date:${d.id}:${next}`, area: "date", title: d.data.title, detail: [days ? dayWord(next, today) : "Today", detail].filter(Boolean).join(" · "), tone: "accent", ids: [d.id], open: d.data.person_id && names.has(d.data.person_id) ? { to: "person", id: d.data.person_id } : { to: "dates" } };
     return { line, say: `${d.data.title} ${onDay(next, today)}${detail ? `, ${detail}` : ""}` };
   };
   for (const x of dates.filter((x) => x.days === 0)) {

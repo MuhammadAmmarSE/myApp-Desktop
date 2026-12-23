@@ -47,6 +47,8 @@ export function attentionHref(o: AttentionOpen): string {
       return o.id ? `/funds/${o.id}` : "/money";
     case "dates":
       return "/people";
+    case "person":
+      return o.id ? `/people?id=${o.id}` : "/people";
     case "plans":
       return "/calendar";
     case "review":

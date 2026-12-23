@@ -32,7 +32,7 @@ import {
   Wallet,
   type LucideIcon,
 } from "lucide-react";
-import { addDays, dueWords, isoDate, last7Days, minutesInWords, parseDate, practiceStreak, practiceThisWeek, wordProgress, type Rec } from "@myapp/core";
+import { addDays, dueWords, isoDate, last7Days, minutesInWords, paceWord, parseDate, practicePace, practiceStreak, practiceThisWeek, time12, wordProgress, type Rec } from "@myapp/core";
 import { Button, Card, CardTitle, Chip, Empty, Input, Menu, ProgressRing, Segmented, Stat, Tag, toast, useContextMenu } from "@/components/ui";
 import { WordReview } from "@/components/WordReview";
 import { BulkBar } from "@/components/BulkBar";
@@ -46,7 +46,7 @@ import { useListNav } from "@/lib/listNav";
 import { usePageKeys } from "@/lib/keys";
 import { setQuery, useQuery } from "@/lib/router";
 import { bridge } from "@/lib/bridge";
-import { money, shortDate, WEEKDAYS_SHORT } from "@/lib/format";
+import { dayWord, money, shortDate, WEEKDAYS_SHORT } from "@/lib/format";
 import { rise } from "@/theme/motion";
 
 type Tab = "practice" | "words" | "media" | "wishlist";
@@ -228,6 +228,7 @@ export default function Interests() {
     const streak = practiceStreak(practice, today, i.id);
     const days = last7Days(practice, today, i.id);
     const top = Math.max(30, ...days);
+    const pace = practicePace(i, practice, today);
     const wordsHere = allWords.filter((x) => x.data.interest_id === i.id);
     const dueHere = dueWords(wordsHere, today).length;
     return (
@@ -254,6 +255,11 @@ export default function Interests() {
             </span>
           )}
         </div>
+        {pace && (
+          <div className={clsx("-mt-1 text-[12px]", pace.behind ? "text-warn" : pace.left ? "text-text3" : "text-success")} data-pace={i.id}>
+            {[paceWord(pace), pace.behind && pace.last ? `last ${dayWord(pace.last, today)}` : "", i.data.time && pace.left ? `usually at ${time12(i.data.time)}` : ""].filter(Boolean).join(" · ")}
+          </div>
+        )}
         <div className="flex h-11 items-end gap-1.5" aria-label={`Last 7 days: ${days.map((m) => `${m} min`).join(", ")}`}>
           {days.map((m, d) => (
             <div key={d} className="flex flex-1 flex-col items-center gap-1">

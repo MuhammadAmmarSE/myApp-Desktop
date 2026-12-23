@@ -1,8 +1,7 @@
 // Money's arithmetic, shared by the apps: what a month adds up to, where it went, and what is
 // still to come. Pure functions over the money records, so they are tested here once.
-import { addDays, daysBetween, monthKey, parseDate } from "./dates";
+import { addDays, monthKey, parseDate } from "./dates";
 import { MONTHS_LONG } from "./format";
-import { addMonths } from "./things";
 import type { MoneyData } from "./kinds";
 
 type Money = { id?: string; data: MoneyData };
@@ -29,18 +28,6 @@ export function nextMonth(month: string): string {
 export function endOfMonth(month: string): string {
   const [y, m] = month.split("-").map(Number);
   return `${month}-${pad(new Date(y, m, 0).getDate())}`;
-}
-
-// The day a monthly expense falls on next, on or after `from`. A 31st falls on the last day of
-// shorter months. Null when the expense doesn't repeat.
-export function nextRecurring(date: string, recurring: MoneyData["recurring"], from: string): string | null {
-  if (recurring !== "monthly") return null;
-  let next = date;
-  if (next >= from) return next;
-  const months = (Number(from.slice(0, 4)) - Number(date.slice(0, 4))) * 12 + (Number(from.slice(5, 7)) - Number(date.slice(5, 7)));
-  next = addMonths(date, Math.max(0, months));
-  while (next < from) next = addMonths(next, 1);
-  return next;
 }
 
 // What a month adds up to: spent, earned, the difference, and the expenses by category (biggest
@@ -93,20 +80,6 @@ export function topExpenses(money: Money[], month: string, currency: string, n =
     .filter((m) => own(m) && m.data.type === "expense" && m.data.date.slice(0, 7) === month && (m.data.currency || currency) === currency)
     .sort((a, b) => b.data.amount - a.data.amount || b.data.date.localeCompare(a.data.date))
     .slice(0, n);
-}
-
-// Monthly expenses that fall due in the next `days` days: { date, amount, category, note }.
-export function dueSoon(money: Money[], today: string, currency: string, days = 7) {
-  const out: { date: string; amount: number; category: string; note: string; id?: string }[] = [];
-  for (const m of money) {
-    if (!own(m) || m.data.type !== "expense" || (m.data.currency || currency) !== currency) continue;
-    const next = nextRecurring(m.data.date, m.data.recurring, today);
-    if (!next) continue;
-    const left = daysBetween(today, next);
-    if (left < 0 || left > days) continue;
-    out.push({ date: next, amount: m.data.amount, category: m.data.category, note: m.data.note || "", id: m.id });
-  }
-  return out.sort((a, b) => a.date.localeCompare(b.date) || b.amount - a.amount);
 }
 
 // The same day of last month, for "compared with last month".

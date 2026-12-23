@@ -1,10 +1,10 @@
 // A form built from a list of fields, for the records whose editors are plain (Work and
-// Interests): text, numbers, chips, a pick from a list, a day, a duration, stars, a yes/no and
+// Interests): text, numbers, chips, a pick from a list, a day, a time, a duration, stars, a yes/no and
 // reminder days. Fields can sit two to a row (`half`) and show only when another field says so; a
 // field that isn't showing saves nothing (a fixed price doesn't keep an hourly rate). The phone's
 // FormSheet takes the same list.
 import { useState, type ReactNode } from "react";
-import { DatePicker, Field, Input, NumberInput, Select, Stars, Textarea, Chip } from "@/components/ui";
+import { DatePicker, Field, Input, NumberInput, Select, Stars, Textarea, TimeField, Chip } from "@/components/ui";
 import { minutesInWords } from "@myapp/core";
 import { minutesShort, parseMinutes } from "@/lib/work";
 import { ChipRow, Form, FormFooter, RemindChips, SwitchRow } from "./kit";
@@ -18,6 +18,7 @@ export type FieldSpec = Base &
     | { type: "chips"; label: string; options: [string, string][]; clear?: string }
     | { type: "pick"; label: string; options: { id: string; name: string }[]; none: string; onPick?: (id: string | null, v: Values) => Values | void }
     | { type: "day"; label: string; placeholder?: string; clearable?: boolean }
+    | { type: "time"; label: string; placeholder?: string }
     | { type: "minutes"; label: string; quick?: number[]; required?: string }
     | { type: "stars"; label: string }
     | { type: "toggle"; title: string; sub?: string }
@@ -186,6 +187,12 @@ export function FieldsForm({
         return (
           <Field label={f.label} hint={hint}>
             <DatePicker value={(v[f.key] as string) ?? null} onChange={(d) => set(f.key, d)} placeholder={f.placeholder} clearable={f.clearable !== false} />
+          </Field>
+        );
+      case "time":
+        return (
+          <Field label={f.label} hint={hint}>
+            <TimeField value={(v[f.key] as string) ?? null} onChange={(t) => set(f.key, t)} placeholder={f.placeholder} />
           </Field>
         );
       case "minutes":

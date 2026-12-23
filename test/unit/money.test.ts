@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { billDay, byCategory, daysIn, monthTitle, monthlyBills, perDay, perMonth, projection, running, shiftMonth } from "@/lib/money";
+import { byCategory, daysIn, monthTitle, perDay, perMonth, projection, running, shiftMonth } from "@/lib/money";
 import { rec } from "./helpers";
 
 const m = (type: "expense" | "income", amount: number, category: string, date: string, extra: Record<string, unknown> = {}) => rec("money", { type, amount, currency: "PKR", category, date, ...extra });
@@ -51,23 +51,5 @@ describe("sums", () => {
   it("projects the month at today's pace", () => {
     expect(projection(300, 10, 30)).toBe(900);
     expect(projection(300, 0, 30)).toBeNull();
-  });
-});
-
-describe("monthly bills", () => {
-  it("says which bills are noted this month, unnoted first", () => {
-    const b = monthlyBills(MONEY, "2026-11");
-    expect(b.map((x) => [x.latest.data.category, !!x.noted])).toEqual([
-      ["Rent", false],
-      ["Salary", true],
-    ]);
-    expect(billDay(b[0], "2026-11")).toBe("2026-11-05");
-  });
-  it("ignores bills that start after the month", () => {
-    expect(monthlyBills(MONEY, "2026-09")).toEqual([]);
-  });
-  it("puts the 31st on the month's last day", () => {
-    const b = monthlyBills([m("expense", 10, "Gym", "2026-10-31", { recurring: "monthly" })], "2026-11");
-    expect(billDay(b[0], "2026-11")).toBe("2026-11-30");
   });
 });

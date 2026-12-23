@@ -13,12 +13,15 @@
 // month, at most `cap` (4 at most) a day, never during quiet hours, and a nudge whose reason has
 // gone (the to-do is done, the loan is paid) quietly ends. Pure, so it's tested here once.
 import { addDays, daysBetween, isoDate, isValidTime, nextOccurrence, toEpoch, yearsAt } from "./dates";
+import { billsDue } from "./bills";
 import { dayWord, money, time12 } from "./format";
 import { fundSummary } from "./funds";
 import { NUDGE_CATEGORIES, type Kind, type NudgeCategory, type NudgeData, type NudgeKind } from "./kinds";
+import { paceSitting, practicePace } from "./interests";
 import { owedSummary } from "./owed";
 import { moneyPace } from "./today";
 import { dayTime } from "./profile";
+import { minutesInWords, weekStart } from "./work";
 
 type AnyRec = { id: string; kind: Kind | string; data: any; deleted?: 0 | 1 | number; created_at?: number; updated_at?: number };
 type NRec = { id: string; data: NudgeData; deleted?: 0 | 1 | number; created_at?: number; updated_at?: number };
@@ -39,15 +42,16 @@ export const NUDGE_CATEGORY_WORD: Record<NudgeCategory, { name: string; hint: st
   todos: { name: "To-dos", hint: "What's on for today, and to-dos past their day" },
   events: { name: "Plans", hint: "The evening before something you've planned" },
   dates: { name: "Birthdays and dates", hint: "A few days before, to get something ready" },
-  money: { name: "Spending", hint: "When this month runs well ahead of last month" },
+  money: { name: "Bills and spending", hint: "A monthly bill whose day has gone by un-noted, or a month running well ahead of last" },
   hisaab: { name: "Hisaabs", hint: "Money someone gave you that's been open a while" },
   loans: { name: "Money you lent", hint: "When it's past the day they'd pay it back" },
+  practice: { name: "Practice goals", hint: "A weekly goal falling behind, once a week, on a day that isn't full" },
   assistant: { name: "From the assistant", hint: "Reminders the assistant sets for you" },
 };
 
 export const DEFAULT_NUDGE_SETTINGS: NudgeSettings = {
   on: true,
-  categories: { todos: true, events: true, dates: true, money: true, hisaab: true, loans: true, assistant: true },
+  categories: { todos: true, events: true, dates: true, money: true, hisaab: true, loans: true, practice: true, assistant: true },
   quiet: { from: "22:00", to: "08:00" },
   cap: NUDGE_CAP_MAX,
   notify: true,
@@ -238,7 +242,9 @@ export interface NudgeCandidate {
   rule: string; // which rule made it (some rules make only so many a day)
 }
 
-const RULE_LIMIT: Record<string, number> = { "todo-overdue": 2 };
+const RULE_LIMIT: Record<string, number> = { "todo-overdue": 2, "bill-late": 1, practice: 1 };
+// a day this full is no day to bring up practice: to-dos late or due, or timed plans
+const FULL_DAY = 4;
 const quote = (s: string) => `“${String(s || "").trim()}”`;
 const list3 = (names: string[]) => (names.length <= 2 ? names.join(" and ") : `${names.slice(0, 2).join(", ")} and ${names.length - 2} more`);
 
@@ -392,6 +398,46 @@ export function nudgeCandidates(world: NudgeWorld, now: number): NudgeCandidate[
     });
   }
 
+  // a monthly bill whose day has gone by with nothing noted (the day before and the day itself ring
+  // on their own): the app can't know it's paid, so it asks
+  for (const b of billsDue(moneyRecs as any[], today, { ahead: -1 })) {
+    out.push({
+      key: `bill-late:${b.latest.id}:${b.due}`,
+      rule: "bill-late",
+      category: "money",
+      kind: "question",
+      text: `${b.name} (${money(b.amount, b.latest.data.currency || world.currency)}) was due ${pastDay(b.due, today)} and isn't in Money yet. Is it paid?`,
+      reason: "A monthly bill not noted yet",
+      priority: "normal",
+      related_ids: [b.latest.id],
+      due_at: todayAt(today, at("10:15"), now),
+      since: addDays(b.due, 1),
+    });
+  }
+
+  // a weekly goal falling behind: once a week for each, at the time you like to practise, and never
+  // on a full day
+  const full = open.filter((t) => t.data.due && t.data.due <= today).length + of("event").filter((e) => e.data.date === today && e.data.time).length >= FULL_DAY;
+  if (!full) {
+    const practice = of("practice");
+    for (const i of of("interest")) {
+      const p = practicePace(i as any, practice as any, today);
+      if (!p || !p.behind) continue;
+      out.push({
+        key: `practice:${i.id}:${weekStart(today)}`,
+        rule: "practice",
+        category: "practice",
+        kind: "question",
+        text: `${i.data.name}: ${!p.last ? `not started yet, and the goal is ${minutesInWords(p.goal)} a week` : p.done ? `${minutesInWords(p.done)} of ${minutesInWords(p.goal)} so far this week` : `nothing yet of this week's ${minutesInWords(p.goal)} (last ${pastDay(p.last, today)})`}. ${paceSitting(p)} minutes today?`,
+        reason: "A weekly goal falling behind",
+        priority: "low",
+        related_ids: [i.id],
+        due_at: todayAt(today, isValidTime(i.data.time) ? i.data.time : "17:00", now),
+        since: today,
+      });
+    }
+  }
+
   // this month's spending well ahead of last month at the same point (once a month)
   const day = Number(today.slice(8, 10));
   if (day >= 8) {
@@ -535,7 +581,7 @@ export interface NudgeAlert {
   related_id: string | null; // the record to open, if there's one
 }
 
-const ALERT_TITLE: Record<NudgeCategory, string> = { todos: "To-dos", events: "Coming up", dates: "Coming up", money: "Money", hisaab: "Hisaab", loans: "Money you lent", assistant: "From your assistant" };
+const ALERT_TITLE: Record<NudgeCategory, string> = { todos: "To-dos", events: "Coming up", dates: "Coming up", money: "Money", hisaab: "Hisaab", loans: "Money you lent", practice: "Practice", assistant: "From your assistant" };
 const LATE_MS = 12 * 3600000; // one that came in (from another device) more than this late stays in the app, silent
 
 // What should ring: each waiting nudge at its time, moved out of quiet hours, at most `cap` a day

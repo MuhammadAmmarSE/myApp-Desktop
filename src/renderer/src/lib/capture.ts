@@ -27,7 +27,7 @@ export function potNameOf(actions: Action[], keep: boolean[], pots: OpenPot[]) {
   };
 }
 export const EXAMPLES = [
-  "Wife: milk, eggs and bread on the way home",
+  "Get milk, eggs and bread on the way home",
   "Ammi gave me 5000 for groceries: doodh, anday, atta",
   "Kal ammi ko doctor le jana hai 11 baje",
   "Pay electricity bill by Friday, paid 1,200 for fuel today",

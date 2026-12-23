@@ -150,13 +150,19 @@ export function relatedOf(rec: Nudge): Rec | null {
   return null;
 }
 
+// someone's day opens them, with everything about them; one of its own, the dates
+export function dateHref(r: Rec<"date">): string {
+  const p = r.data.person_id ? useRecords.getState().byId[r.data.person_id] : undefined;
+  return p && !p.deleted ? `/people?id=${p.id}` : "/people";
+}
+
 const ROUTE: Partial<Record<string, (r: Rec) => string>> = {
   todo: () => "/todos",
   item: () => "/lists",
   event: () => "/calendar",
-  date: () => "/people",
+  date: (r) => dateHref(r as Rec<"date">),
   reminder: () => "/todos",
-  person: () => "/people",
+  person: (r) => `/people?id=${r.id}`,
   money: () => "/money",
   fund: (r) => `/funds/${r.id}`,
   owed: (r) => `/owed/${r.id}`,
@@ -169,6 +175,7 @@ const ROUTE: Partial<Record<string, (r: Rec) => string>> = {
   client: () => "/work",
   server: () => "/work?tab=servers",
   domain: () => "/work?tab=domains",
+  interest: () => "/interests",
   memory: () => "/memory",
 };
 

@@ -1,15 +1,21 @@
 // People & dates: the people you keep things about — who they are, their number, the things to
 // remember (sizes, likes, gift ideas) — and the days that matter: birthdays, anniversaries, and
 // other dates. What's coming up runs across the top with a countdown; pick a person to see their
-// days, what's planned with them, and everything you noted.
+// days, what's planned with them, money between you, and everything you noted (?id= picks one:
+// search, Today, nudges and notifications lead here).
 import { useMemo, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import clsx from "clsx";
-import { Cake, CalendarDays, CalendarHeart, Copy, Gift, Heart, Pencil, Phone, Plus, Search, StickyNote, Trash2, UserRound, Users } from "lucide-react";
-import { daysBetween, isoDate, nextOccurrence, yearsAt, type Rec, type Relation } from "@myapp/core";
+import { Banknote, Brain, Cake, CalendarDays, CalendarHeart, CheckSquare, Copy, Gift, HandCoins, Heart, Pencil, Phone, Plus, Search, StickyNote, Trash2, UserRound, Users } from "lucide-react";
+import { dateStarters, daysBetween, isoDate, nextOccurrence, personHeads, yearsAt, type Rec, type Relation } from "@myapp/core";
 import { Button, Card, CardTitle, Chip, Empty, IconButton, Input, ProgressRing, Tag, toast, useContextMenu } from "@/components/ui";
 import { relationLabel } from "@/components/forms/Editors";
+import { FundLine } from "@/components/funds/FundLine";
+import { OwedLine } from "@/components/funds/OwedLine";
+import { MemoryRows } from "@/components/MemoryRows";
+import { usePersonView } from "@/lib/about";
 import { useList, useRecords } from "@/store/records";
+import { useSettings } from "@/store/settings";
 import { edit } from "@/store/ui";
 import { useListNav } from "@/lib/listNav";
 import { setQuery, useQuery } from "@/lib/router";
@@ -49,7 +55,6 @@ export default function People() {
   const q = useQuery();
   const people = useList("person");
   const dates = useList("date");
-  const events = useList("event");
   const today = isoDate();
   const [group, setGroup] = useState("all");
   const [text, setText] = useState("");
@@ -73,6 +78,8 @@ export default function People() {
     return m;
   }, [info]);
   const names = useMemo(() => new Map(people.map((p) => [p.id, p.data.name])), [people]);
+  // the dates worth adding first, from the people you've added (core); offered until they exist
+  const starters = useMemo(() => dateStarters(people, dates), [people, dates]);
 
   const shown = useMemo(() => {
     const g = GROUPS.find((x) => x.id === group)!;
@@ -142,8 +149,13 @@ export default function People() {
             </div>
           ) : (
             <Card className="!py-4">
-              <div className="flex items-center gap-3 text-[13px] text-text2">
-                <CalendarHeart size={18} className="text-accent-text" /> Nothing in the next two months. Add birthdays and anniversaries and they count down here.
+              <div className="flex flex-wrap items-center gap-3 text-[13px] text-text2">
+                <CalendarHeart size={18} className="text-accent-text" /> {dates.length ? "Nothing in the next two months." : "Add the days that matter and they count down here."}
+                {starters.map((x) => (
+                  <Chip key={x.label} icon={Plus} onClick={() => edit("date", null, x.init.person_id ? { ...x.init, title: undefined } : x.init)}>
+                    {x.label}
+                  </Chip>
+                ))}
               </div>
             </Card>
           )}
@@ -177,7 +189,7 @@ export default function People() {
                         onContextMenu={(e) =>
                           ctx(e, [
                             { label: "Edit", icon: Pencil, onSelect: () => edit("person", p) },
-                            { label: "Add a date for them", icon: Cake, onSelect: () => edit("date", null, { person_id: p.id, title: `${p.data.name}'s birthday`, kind: "birthday" }) },
+                            { label: "Add a date for them", icon: Cake, onSelect: () => edit("date", null, { person_id: p.id, kind: dates.some((d) => d.data.person_id === p.id && d.data.kind === "birthday") ? "other" : "birthday" }) },
                             ...(p.data.phone ? [{ label: "Copy the number", icon: Copy, onSelect: () => (bridge.clipboard.write(p.data.phone!), toast("Copied")) }] : []),
                             { type: "separator" as const },
                             { label: "Remove", icon: Trash2, danger: true, onSelect: () => removePerson(p) },
@@ -206,7 +218,7 @@ export default function People() {
             <AnimatePresence mode="wait" initial={false}>
               {person ? (
                 <motion.div key={person.id} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.22 }}>
-                  <PersonCard p={person} info={info.filter((d) => d.rec.data.person_id === person.id)} events={events.filter((e) => e.data.person_id === person.id)} today={today} />
+                  <PersonCard id={person.id} today={today} />
                 </motion.div>
               ) : (
                 <Card>
@@ -259,43 +271,80 @@ function DateRow({ d }: { d: DateInfo }) {
   );
 }
 
-function PersonCard({ p, info, events, today }: { p: Rec<"person">; info: DateInfo[]; events: Rec<"event">[]; today: string }) {
-  const upcomingEvents = events.filter((e) => e.data.date >= today).sort((a, b) => a.data.date.localeCompare(b.data.date));
-  const past = events.filter((e) => e.data.date < today).sort((a, b) => b.data.date.localeCompare(a.data.date)).slice(0, 3);
-  const details = p.data.details || [];
+const PAST_SHOWN = 3;
+const MEMORIES_SHOWN = 6;
+const TODOS_SHOWN = 6;
+
+// Everything kept about one person in one place (core's personView, the same as the phone's page):
+// what matters now, their days and details, plans, money between you (theirs with you and yours
+// with them stay apart), the to-dos that name them and what the assistant remembers.
+function PersonCard({ id, today }: { id: string; today: string }) {
+  const v = usePersonView(id, today);
+  const currency = useSettings((s) => s.currency);
+  const [allMoney, setAllMoney] = useState(false);
+  const heads = useMemo(() => (v ? personHeads(v, currency, today) : []), [v, currency, today]);
+  if (!v) return null;
+  const rec = v.person;
+  const p = rec.data;
+  const me = p.relation === "me";
+  const details = p.details || [];
+  const plans = [...v.ahead, ...v.past.slice(0, PAST_SHOWN)];
+  const newDate = () => edit("date", null, { person_id: rec.id, kind: v.dates.some((d) => d.rec.data.kind === "birthday") ? "other" : "birthday" });
+  const plan = () => edit("event", null, { person_id: rec.id, date: today });
+  const remember = () => edit("memory", null, { about: rec.id, name: p.name });
+  const funds = v.funds.filter((f) => !f.rec.data.closed);
+  const owed = v.owed.filter((o) => !o.rec.data.closed);
+  const settled = v.funds.length + v.owed.length - funds.length - owed.length;
+  // settled ones stay folded, unless there's nothing open and only a couple of them
+  const showSettled = allMoney || (!funds.length && !owed.length && settled <= 2);
+  const between = (showSettled ? v.funds.length + v.owed.length : funds.length + owed.length) > 0;
+  const moneyActions = [
+    { label: "They gave me money", icon: HandCoins, run: () => edit("fund", null, { from: p.name }) },
+    { label: "They have my money", icon: Banknote, run: () => edit("owed", null, { type: "keeping", who: p.name }) },
+    { label: "I lent them", icon: Banknote, run: () => edit("owed", null, { type: "loan", who: p.name }) },
+  ];
   return (
     <div className="flex flex-col gap-5" data-testid="person-card">
       <Card strong className="relative overflow-hidden">
-        <div className="pointer-events-none absolute -right-16 -top-20 h-56 w-56 rounded-full opacity-20 blur-3xl" style={{ background: hueOf(p.data.name) }} />
+        <div className="pointer-events-none absolute -right-16 -top-20 h-56 w-56 rounded-full opacity-20 blur-3xl" style={{ background: hueOf(p.name) }} />
         <div className="relative flex flex-wrap items-center gap-4">
-          <Avatar name={p.data.name} size={64} />
+          <Avatar name={p.name} size={64} />
           <div className="min-w-0 flex-1">
-            <h2 className="truncate font-display text-[24px] font-semibold tracking-[-0.02em]">{p.data.name}</h2>
-            <div className="text-[13px] text-text2">{relationLabel(p.data.relation)}</div>
+            <h2 className="truncate font-display text-[24px] font-semibold tracking-[-0.02em]">{p.name}</h2>
+            <div className="text-[13px] text-text2">{relationLabel(p.relation)}</div>
           </div>
           <div className="flex gap-2">
-            {p.data.phone && (
+            {p.phone && (
               <>
-                <Button icon={Copy} onClick={() => (bridge.clipboard.write(p.data.phone!), toast("Number copied"))}>
-                  {p.data.phone}
+                <Button icon={Copy} onClick={() => (bridge.clipboard.write(p.phone!), toast("Number copied"))}>
+                  {p.phone}
                 </Button>
-                <IconButton icon={Phone} label="Call (opens your phone app)" variant="secondary" onClick={() => void bridge.app.openExternal(`tel:${p.data.phone!.replace(/[^\d+]/g, "")}`)} />
+                <IconButton icon={Phone} label="Call (opens your phone app)" variant="secondary" onClick={() => void bridge.app.openExternal(`tel:${p.phone!.replace(/[^\d+]/g, "")}`)} />
               </>
             )}
-            <Button icon={Pencil} onClick={() => edit("person", p)}>
+            <Button icon={Pencil} onClick={() => edit("person", rec)}>
               Edit
             </Button>
           </div>
         </div>
-        {p.data.notes && <p className="selectable relative mt-4 whitespace-pre-wrap rounded-[12px] bg-surface2 p-3 text-[13.5px] text-text2 hairline">{p.data.notes}</p>}
+        {heads.length > 0 && (
+          <div className="relative mt-4 flex flex-wrap gap-1.5" data-testid="person-heads">
+            {heads.slice(0, 4).map((h) => (
+              <Tag key={h} tone="accent">
+                {h}
+              </Tag>
+            ))}
+          </div>
+        )}
+        {p.notes && <p className="selectable relative mt-4 whitespace-pre-wrap rounded-[12px] bg-surface2 p-3 text-[13.5px] text-text2 hairline">{p.notes}</p>}
       </Card>
 
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
         <Card>
-          <CardTitle title="Their days" icon={Cake} action={<IconButton icon={Plus} label="Add a date for them" size="sm" onClick={() => edit("date", null, { person_id: p.id, title: `${p.data.name}'s birthday`, kind: "birthday" })} />} />
-          {info.length ? (
+          <CardTitle title={me ? "Your days" : "Their days"} icon={Cake} action={<IconButton icon={Plus} label={me ? "Add a date" : "Add a date for them"} size="sm" onClick={newDate} />} />
+          {v.dates.length ? (
             <div className="-mx-2 flex flex-col">
-              {info.map((d) => (
+              {v.dates.map((d) => (
                 <DateRow key={d.rec.id} d={d} />
               ))}
             </div>
@@ -305,7 +354,7 @@ function PersonCard({ p, info, events, today }: { p: Rec<"person">; info: DateIn
         </Card>
 
         <Card>
-          <CardTitle title="Things to remember" icon={Gift} action={<IconButton icon={Pencil} label="Change them" size="sm" onClick={() => edit("person", p)} />} />
+          <CardTitle title="Things to remember" icon={Gift} action={<IconButton icon={Pencil} label="Change them" size="sm" onClick={() => edit("person", rec)} />} />
           {details.length ? (
             <div className="grid grid-cols-2 gap-2">
               {details.map((x, i) => (
@@ -319,27 +368,86 @@ function PersonCard({ p, info, events, today }: { p: Rec<"person">; info: DateIn
             <Empty compact icon={StickyNote} title="Nothing noted" body="Sizes, favourite things, gift ideas, allergies." />
           )}
         </Card>
-      </div>
 
-      <Card>
-        <CardTitle title="Plans with them" icon={CalendarDays} action={<IconButton icon={Plus} label="Plan something" size="sm" onClick={() => edit("event", null, { person_id: p.id, date: today })} />} />
-        {upcomingEvents.length || past.length ? (
-          <div className="-mx-2 flex flex-col">
-            {[...upcomingEvents, ...past].map((e) => (
-              <button key={e.id} type="button" onClick={() => edit("event", e)} className={clsx("flex items-center gap-3 rounded-[10px] px-2 py-2 text-left hover:bg-hover", e.data.date < today && "opacity-60")}>
-                <CalendarDays size={15} className="shrink-0 text-info" />
-                <span className="min-w-0 flex-1 truncate text-[13px]">{e.data.title}</span>
-                <span className="text-[12px] text-text3">
-                  {dayWord(e.data.date, today)}
-                  {e.data.time ? ` · ${time12(e.data.time)}` : ""}
-                </span>
-              </button>
-            ))}
-          </div>
-        ) : (
-          <Empty compact icon={CalendarDays} title="Nothing planned" />
+        {!me && (
+          <Card>
+            <CardTitle title="Plans with them" icon={CalendarDays} action={<IconButton icon={Plus} label="Plan something" size="sm" onClick={plan} />} />
+            {plans.length ? (
+              <div className="-mx-2 flex flex-col">
+                {plans.map((e) => (
+                  <button key={e.id} type="button" onClick={() => edit("event", e)} className={clsx("flex items-center gap-3 rounded-[10px] px-2 py-2 text-left hover:bg-hover", e.data.date < today && "opacity-60")}>
+                    <CalendarDays size={15} className="shrink-0 text-info" />
+                    <span className="min-w-0 flex-1 truncate text-[13px]">{e.data.title}</span>
+                    <span className="text-[12px] text-text3">
+                      {dayWord(e.data.date, today)}
+                      {e.data.time ? ` · ${time12(e.data.time)}` : ""}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <Empty compact icon={CalendarDays} title="Nothing planned" />
+            )}
+          </Card>
         )}
-      </Card>
+
+        {!me && (
+          <Card data-testid="between">
+            <CardTitle
+              title="Money between you"
+              icon={HandCoins}
+              action={
+                settled > 0 && (funds.length > 0 || owed.length > 0 || settled > 2) ? (
+                  <Button size="xs" variant="ghost" onClick={() => setAllMoney(!allMoney)}>
+                    {allMoney ? "Hide settled" : `Settled (${settled})`}
+                  </Button>
+                ) : undefined
+              }
+            />
+            {between ? (
+              <div className="-mx-2 flex flex-col">
+                {(showSettled ? v.funds : funds).map((f) => (
+                  <FundLine key={f.rec.id} row={{ fund: f.rec, summary: f.summary }} currency={currency} />
+                ))}
+                {(showSettled ? v.owed : owed).map((o) => (
+                  <OwedLine key={o.rec.id} rec={o.rec} currency={currency} today={today} />
+                ))}
+              </div>
+            ) : (
+              <p className="py-1 text-[13px] text-text3">{settled ? "All settled." : "Nothing between you."}</p>
+            )}
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {moneyActions.map((a) => (
+                <Chip key={a.label} icon={a.icon} onClick={a.run}>
+                  {a.label}
+                </Chip>
+              ))}
+            </div>
+          </Card>
+        )}
+
+        {v.todos.length > 0 && (
+          <Card>
+            <CardTitle title="To do" icon={CheckSquare} sub={v.todos.length > TODOS_SHOWN ? `${v.todos.length} name them` : undefined} />
+            <div className="-mx-2 flex flex-col">
+              {v.todos.slice(0, TODOS_SHOWN).map((t) => (
+                <button key={t.id} type="button" onClick={() => edit("todo", t)} className="flex items-center gap-3 rounded-[10px] px-2 py-2 text-left hover:bg-hover">
+                  <CheckSquare size={15} className="shrink-0 text-text3" />
+                  <span className="min-w-0 flex-1 truncate text-[13px]">{t.data.title}</span>
+                  <span className={clsx("text-[12px]", t.data.due && t.data.due < today ? "text-warn" : "text-text3")}>{t.data.due ? dayWord(t.data.due, today) : "No date"}</span>
+                </button>
+              ))}
+            </div>
+          </Card>
+        )}
+
+        {!me && (
+          <Card data-testid="person-memories">
+            <CardTitle title="The assistant remembers" icon={Brain} action={<IconButton icon={Plus} label={`Remember something about ${p.name}`} size="sm" onClick={remember} />} />
+            <MemoryRows list={v.memories} max={MEMORIES_SHOWN} empty={`Anything it should know about ${p.name}: how you know each other, what they're like, what you've agreed.`} />
+          </Card>
+        )}
+      </div>
     </div>
   );
 }

@@ -26,6 +26,7 @@ export function InterestForm({ rec, preset, close }: P) {
   const fields: FieldSpec[] = [
     { key: "name", type: "text", placeholder: "What you're into, e.g. Arabic, guitar, gym", required: "Name it", big: true, focus: true },
     { key: "goal_min", type: "minutes", label: "Weekly goal", quick: [60, 120, 180, 300, 420], hint: (v) => (typeof v.goal_min === "number" && v.goal_min > 0 ? `${minutesInWords(v.goal_min)} a week` : "No goal: clear it to leave it out.") },
+    { key: "time", type: "time", label: "When you like to practise", placeholder: "Any time", show: (v) => typeof v.goal_min === "number" && v.goal_min > 0, hint: () => "If the week's goal is falling behind, it's brought up then (once a week at most)." },
     { key: "notes", type: "text", label: "Notes", placeholder: "Where you're at, what's next (optional)", multiline: true },
     ...(rec ? [{ key: "archived", type: "toggle", title: "Put it away", sub: "Not doing it now: kept, out of the way." } as FieldSpec] : []),
   ];

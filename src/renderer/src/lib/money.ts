@@ -1,6 +1,6 @@
-// Sums the Money page draws: day by day, month by month, the running total against last month,
-// and which monthly bills have been noted this month. Only entries in your currency are added up;
-// the others are listed but not mixed into the totals. Pure, so it is tested.
+// Sums the Money page draws: day by day, month by month, and the running total against last month.
+// Only entries in your currency are added up; the others are listed but not mixed into the totals.
+// Pure, so it is tested. (Monthly bills are core's, the same as the phone's.)
 import { MONTHS_LONG, type Rec } from "@myapp/core";
 
 type M = Rec<"money">;
@@ -61,29 +61,3 @@ export function projection(spentSoFar: number, day: number, days: number) {
   if (day <= 0) return null;
   return Math.round((spentSoFar / day) * days);
 }
-
-// Monthly bills: an entry marked "every month" stands for the bill. For each one (by type,
-// category and note), whether this month's has been noted yet.
-export type Bill = { key: string; latest: M; noted: M | null; amount: number };
-const billKey = (r: M) => `${r.data.type}|${r.data.category}|${(r.data.note || "").trim().toLowerCase()}`;
-export function monthlyBills(money: M[], month: string): Bill[] {
-  const latest = new Map<string, M>();
-  for (const r of money) {
-    if (r.data.recurring !== "monthly" || r.data.date.slice(0, 7) > month) continue;
-    const k = billKey(r);
-    const p = latest.get(k);
-    if (!p || r.data.date > p.data.date) latest.set(k, r);
-  }
-  return [...latest.entries()]
-    .map(([key, l]) => {
-      const noted = money.find((r) => billKey(r) === key && r.data.date.slice(0, 7) === month) || null;
-      return { key, latest: l, noted, amount: l.data.amount };
-    })
-    .sort((a, b) => Number(!!a.noted) - Number(!!b.noted) || b.amount - a.amount);
-}
-
-// the day this month a bill falls on: the same day as last time (the 31st becomes the 30th)
-export const billDay = (bill: Bill, month: string) => {
-  const d = Math.min(Number(bill.latest.data.date.slice(8, 10)), daysIn(month));
-  return `${month}-${String(d).padStart(2, "0")}`;
-};
