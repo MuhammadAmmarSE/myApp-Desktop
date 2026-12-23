@@ -534,4 +534,5 @@ a fake microphone that "says" something: test/e2e/speech.js writes it, and the E
 writes it down as "Read me something short"; GitHub is the backend's stand-in,
 `test/fixtures/github.js`) and
 `npm run perf` (how hard the app works); see the README. The e2e scenarios check the server's database after each step, so a pass means
-the change was made, kept and synced.
+the change was made, kept and synced. `E2E_APP=release/linux-unpacked/redline npm run e2e`
+runs them against a packaged app instead of `out/`: do it before handing out a build.

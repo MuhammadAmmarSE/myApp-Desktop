@@ -5,6 +5,7 @@
 //
 //   npm run build && npm run e2e            (Linux without a display: xvfb-run -a npm run e2e)
 //   E2E_ONLY=capture,todos npm run e2e      just some scenarios (sign-in always runs)
+//   E2E_APP=release/linux-unpacked/redline npm run e2e   the packaged app, as it's installed
 //   E2E_OUT=./e2e-out                       where screenshots of failures go
 //
 // Needs MariaDB/MySQL with a user that may create the test database (TEST_DB_USER,
@@ -22,6 +23,8 @@ const PORT = Number(process.env.E2E_PORT || 4310);
 const API = `http://127.0.0.1:${PORT}/api`;
 const OUT = path.resolve(process.env.E2E_OUT || path.join(os.tmpdir(), "redline-e2e-out"));
 const ONLY = process.env.E2E_ONLY ? process.env.E2E_ONLY.split(",") : null;
+// the packaged app (release/linux-unpacked/redline) instead of the one in out/
+const PACKED = process.env.E2E_APP ? path.resolve(process.env.E2E_APP) : null;
 // what the fake microphone plays: quiet, two seconds of voice-like sound, quiet
 const SPEECH = require("./speech").speechWav(path.join(os.tmpdir(), "redline-e2e-speech.wav"));
 const EMAIL = "me@example.com";
@@ -93,9 +96,9 @@ let win;
 const errors = [];
 async function launch() {
   app = await _electron.launch({
-    executablePath: require("electron"),
+    executablePath: PACKED || require("electron"),
     // a fake microphone that "says" something (test/e2e/speech.js), and no real one
-    args: [path.join(ROOT, "out/main/index.js"), "--no-sandbox", "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream", `--use-file-for-fake-audio-capture=${SPEECH}%noloop`],
+    args: [...(PACKED ? [] : [path.join(ROOT, "out/main/index.js")]), "--no-sandbox", "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream", `--use-file-for-fake-audio-capture=${SPEECH}%noloop`],
     env: { ...process.env, REDLINE_DATA_DIR: dataDir, REDLINE_E2E: "1", REDLINE_API_URL: API },
   });
   // the Quick capture window is made at start too: take the main one
