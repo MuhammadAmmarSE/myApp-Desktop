@@ -82,12 +82,14 @@ export const FEATURES: Feature[] = [
     name: "Events, reminders and the calendar",
     status: "built",
     what: "Events (a day, a time, a place) and reminders that ring at a moment; on the computer a calendar with everything dated.",
-    where: "Phone: they show on Today, and come from Capture or quick add. Computer: Calendar (Ctrl/⌘ 2) with month, week, day and agenda.",
+    where: "Phone: More → Plans (today, this week, later, past), and they show on Today. Computer: Calendar (Ctrl/⌘ 2) with month, week, day and agenda.",
     how: [
+      "Plans on the phone: + adds one (the day, a time or all day, where, who with, a reminder before it starts, a note); tap one to change it, swipe it away to delete. Search, Today's timeline, a nudge or a plan's notification open it there.",
       "Calendar on the computer: events, reminders, dated to-dos, birthdays, car papers and services, warranties; drag to another day or time, double-click to add.",
       "Reminders ring on the phone and, on the computer, from the tray even with the window closed (quiet hours in Settings).",
     ],
     kinds: ["event", "reminder"],
+    phone: ["/plans"],
     desktop: ["/calendar"],
   },
   {
@@ -286,6 +288,7 @@ export const FEATURES: Feature[] = [
     how: ["The assistant proposes a new memory as a card; it's kept only if you save it. One that repeats a memory you have comes as a change to it.", "Add your own, pin what matters most, give something temporary an end date, or swipe one away."],
     kinds: ["memory"],
     phone: ["/memory"],
+    desktop: ["/memory"],
   },
   {
     id: "nudges",

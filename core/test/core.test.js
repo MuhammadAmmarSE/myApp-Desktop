@@ -433,6 +433,21 @@ ok("memory: a kind of its own, proposed and described like any record", () => {
   assert.deepStrictEqual(ch.change.data, { text: "Works from home on Fridays", topic: "work" });
   assert.deepStrictEqual(c.describeChange(ch.change), { verb: "New memory", title: "Works from home on Fridays", detail: "Fact · about work" });
 });
+ok("plans: today (all day first), this week, later and past (newest first); what a reminder says", () => {
+  const ev = (id, date, time, title, deleted) => ({ id, data: { title: title || id, date, time: time || null }, deleted: !!deleted });
+  const list = [ev("later", "2027-01-10"), ev("tue", "2026-12-23", "19:00"), ev("allday", "2026-12-22"), ev("noon", "2026-12-22", "12:00"), ev("past2", "2026-12-01"), ev("past1", "2026-12-20", "09:00"), ev("gone", "2026-12-24", null, null, true), ev("edge", "2026-12-29", "08:00")];
+  const g = c.planGroups(list, "2026-12-22");
+  assert.deepStrictEqual(g.today.map((e) => e.id), ["allday", "noon"]);
+  assert.deepStrictEqual(g.week.map((e) => e.id), ["tue", "edge"]);
+  assert.deepStrictEqual(g.later.map((e) => e.id), ["later"]);
+  assert.deepStrictEqual(g.past.map((e) => e.id), ["past1", "past2"]);
+  assert.strictEqual(c.planRemindWord(null), "");
+  assert.strictEqual(c.planRemindWord(0), "rings when it starts");
+  assert.strictEqual(c.planRemindWord(15), "rings 15 min before");
+  assert.strictEqual(c.planRemindWord(60), "rings 1 h before");
+  assert.strictEqual(c.planRemindWord(1440), "rings a day before");
+});
+
 ok("memory: types, an end date, pins, duplicates and the order screens list them in", () => {
   const today = "2026-12-22";
   // proposed with a type and an end date; the assistant can't pin
