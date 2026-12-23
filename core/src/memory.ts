@@ -49,7 +49,9 @@ const words = (s: string) =>
 // The memories most worth bringing into a conversation that starts with `query`: expired ones never;
 // pinned ones and preferences always (newest first); then the rest sharing words with it (or its
 // topic named), about a record it mentions, and newer ones first when nothing matches. At most `n`.
-export function rankMemories<T extends M>(memories: T[], opts: { query?: string; related?: string[]; today?: string }, n = 12): T[] {
+// matching: leave out the ones that have nothing to do with it (one line of words needs less than a
+// conversation), except what's true only for now.
+export function rankMemories<T extends M>(memories: T[], opts: { query?: string; related?: string[]; today?: string; matching?: boolean }, n = 12): T[] {
   const today = opts.today || isoDate();
   const live = memories.filter((m) => !m.deleted && !memoryExpired(m.data, today));
   const byNew = (a: T, b: T) => (b.updated_at || 0) - (a.updated_at || 0) || a.id.localeCompare(b.id);
@@ -64,11 +66,13 @@ export function rankMemories<T extends M>(memories: T[], opts: { query?: string;
       for (const x of q) if (w.has(x)) s += 3;
       if (m.data.topic && q.has(nudgeText(m.data.topic))) s += 2;
       if ((m.data.related_ids || []).some((id) => related.has(id))) s += 4;
+      const about = s > 0 || memoryType(m.data) === "temporary";
       if (m.data.date && daysBetween(m.data.date, today) <= 30 && daysBetween(m.data.date, today) >= 0) s += 0.5;
       // something true only for now matters while it lasts
       if (memoryType(m.data) === "temporary") s += 1;
-      return { m, s };
-    });
+      return { m, s, about };
+    })
+    .filter((x) => x.about || !opts.matching);
   scored.sort((a, b) => b.s - a.s || byNew(a.m, b.m));
   return always
     .concat(scored.map((x) => x.m))

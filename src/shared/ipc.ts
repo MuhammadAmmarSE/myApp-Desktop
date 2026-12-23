@@ -105,7 +105,8 @@ export interface QuickContext {
 
 // a record for the main window to make. ref: a stand-in id other drafts in the same batch may point
 // at (fund_id, paid_from, pot_id, a split's pots); kind "fund_more" adds money to a hisaab you have:
-// data { fund_id, move }; kind "pot_move" moves money between pots: data { pot_id, move }; kind
+// data { fund_id, move }; kind "work_log" is time or a payment on a project, saved as the Work page
+// saves it; person_id, interest_id and related_ids may point at a stand-in too; kind "pot_move" moves money between pots: data { pot_id, move }; kind
 // "owed_move" is a step on your money with someone: data { owed_id, move }; kind "update" changes
 // something you already have: data { id, kind, set } (only those fields); kind "remove" deletes
 // one: data { id, kind }. The main window checks those again against its records.
@@ -114,6 +115,10 @@ export type Draft = { kind: string; data: any; ref?: string };
 // something you already have, as Quick capture is shown it (core's CaptureRecord): long text and
 // long lists cut short, and when it was last saved
 export type QuickRecord = { id: string; kind: string; data: any; updated_at: number };
+// what the main window answers with for some words: the records they may be about, what else the
+// app knows that helps read them (core's CaptureKnows), and the people and memories already there,
+// so nothing is added twice
+export type QuickKnows = { records: QuickRecord[]; knows: any; people: any[]; memories: any[] };
 
 // a command from the tray, the menu, a notification or the quick window, for the main window
 export type Command =
@@ -203,11 +208,12 @@ export interface Bridge {
     setContext(ctx: QuickContext): void;
     save(drafts: Draft[], say: string): Promise<boolean>;
     toMain(cmd: Command): void;
-    // what you already have that these words may be about, from the main window (at most 30;
-    // none if it isn't open or doesn't answer in time)
-    records(text: string): Promise<QuickRecord[]>;
+    // what you already have that these words may be about (at most 30 records) and what the app
+    // knows that helps read them, from the main window (nothing if it isn't open or doesn't answer
+    // in time)
+    records(text: string): Promise<QuickKnows>;
     // the main window's answer to a "quick-records" request
-    answerRecords(id: number, records: QuickRecord[]): void;
+    answerRecords(id: number, answer: QuickKnows): void;
   };
   badge(count: number): void;
   // recording a shortcut in Settings: the keys come as "shortcut-key" events until it's turned off

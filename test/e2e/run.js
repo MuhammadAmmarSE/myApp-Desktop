@@ -1846,6 +1846,61 @@ async function scenario(name, fn, always = false) {
     await until("deleted from Capture", async () => (await topups()).length === 0);
   });
 
+  await scenario("capture knows more: from the small window, someone new, something to remember, practice, a payment and a plan, all linked; said again, nothing is added twice; a new number is a change", async () => {
+    const quickSay = async (words) => {
+      await menuClick("File", "Quick capture");
+      const quick = await until("the quick window", async () => app.windows().find((w) => w.url().includes("quick")));
+      await quick.getByTestId("quick-text").waitFor();
+      await quick.getByTestId("quick-text").fill(words);
+      await quick.keyboard.press("Enter");
+      await quick.getByTestId("quick-review").waitFor({ timeout: 15000 });
+      return quick;
+    };
+    const site = (await live("project")).find((r) => r.data.name === "Traders website");
+    const guitar = (await live("interest")).find((r) => r.data.name === "Guitar");
+    const zone = await win.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone);
+    let quick = await quickSay("Hina from work, 0301 2223334, doesn't eat beef. Guitar 30 min, pottery 45, the Traders paid 25000, dinner with her Friday 8pm");
+    await quick.getByText(`Zone ${zone}.`).waitFor();
+    await quick.getByText(/^Person · Work · 0301 2223334$/).waitFor();
+    await quick.getByText(/^Remember · Preference · about Hina Shah/).waitFor();
+    await quick.getByText("30 min of Guitar").waitFor();
+    await quick.getByText(/a new interest/).waitFor();
+    await quick.getByText(/for Traders website/).waitFor();
+    if (process.env.E2E_SHOTS) await quick.screenshot({ path: path.join(OUT, "quick-knows.png") });
+    await quick.keyboard.press("Enter");
+    // made in the main window, and each points at the other
+    const hina = await until("Hina in People", async () => (await live("person")).find((r) => r.data.name === "Hina Shah" && r.data.relation === "work"));
+    await until("what she doesn't eat, about her", async () => (await live("memory")).find((r) => /beef/.test(r.data.text) && (r.data.related_ids || []).join() === hina.id));
+    await until("the plan with her", async () => (await live("event")).find((r) => r.data.title === "Dinner with Hina" && r.data.person_id === hina.id));
+    await until("the guitar", async () => (await live("practice")).find((r) => r.data.interest_id === guitar.id && r.data.minutes === 30));
+    const pottery = await until("pottery, a new interest", async () => (await live("interest")).find((r) => r.data.name === "Pottery"));
+    await until("practice on it", async () => (await live("practice")).find((r) => r.data.interest_id === pottery.id && r.data.minutes === 45));
+    const paid = await until("the payment", async () => (await live("work_log")).find((r) => r.data.project_id === site.id && r.data.amount === 25000));
+    await until("its income in Money", async () => (await live("money")).find((r) => r.id === paid.data.money_id && r.data.type === "income" && /Traders website/.test(r.data.note)));
+    // said again: nothing to save, in both windows
+    quick = await quickSay("Hina again: 0301 2223334, doesn't eat beef");
+    await quick.getByText("Hina Shah is already in People.").waitFor();
+    if (await quick.getByTestId("quick-save").count()) throw new Error("there's something to save");
+    await quick.keyboard.press("Escape");
+    await quick.keyboard.press("Escape");
+    await go("/capture");
+    await win.getByLabel("What to capture").fill("Hina again: 0301 2223334, doesn't eat beef");
+    await win.keyboard.press("Control+Enter");
+    await win.getByText("Nothing new to save").waitFor({ timeout: 15000 });
+    await win.getByText(/You have this already/).waitFor();
+    if (process.env.E2E_SHOTS) await win.screenshot({ path: path.join(OUT, "capture-already.png") });
+    // a new number: her card changes, with Undo
+    await go("/today");
+    await go("/capture");
+    await win.getByLabel("What to capture").fill("Hina's number is 0345 9998887 now");
+    await win.keyboard.press("Control+Enter");
+    await win.getByText("Change · Person").waitFor({ timeout: 15000 });
+    await win.getByText(/Phone 0301 2223334 → 0345 9998887/).waitFor();
+    await win.getByTestId("save-all").click();
+    await until("her new number", async () => (await live("person")).find((r) => r.id === hina.id && r.data.phone === "0345 9998887"));
+    if ((await live("person")).filter((r) => r.data.name === "Hina Shah").length !== 1) throw new Error("two Hinas");
+  });
+
   await scenario("long chat: opens at its end on its newest page, reads back as you scroll up without moving, shows the time and the summary note; something new while you're up is counted", async () => {
     // a chat over three days: 7 turns of a few steps each, a summary note today, a look back, a
     // Claude session read

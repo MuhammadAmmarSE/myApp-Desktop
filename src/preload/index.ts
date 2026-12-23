@@ -63,7 +63,7 @@ const bridge: Bridge = {
     save: (drafts, say) => ipcRenderer.invoke(CH.quickSave, drafts, say),
     toMain: (cmd) => ipcRenderer.send(CH.quickToMain, cmd),
     records: (text) => ipcRenderer.invoke(CH.quickRecords, text),
-    answerRecords: (id, records) => ipcRenderer.send(CH.quickRecordsAnswer, id, records),
+    answerRecords: (id, answer) => ipcRenderer.send(CH.quickRecordsAnswer, id, answer),
   },
   badge: (n) => ipcRenderer.send(CH.badge, n),
   shortcuts: { record: (on) => ipcRenderer.send(CH.shortcutsRecord, !!on) },

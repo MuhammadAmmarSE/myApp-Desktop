@@ -1928,4 +1928,154 @@ ok("a project's page: who it's for, weeks of time, what's owed, what it runs on;
   assert.deepStrictEqual(c.clientSummary("c1", world, today, "PKR"), { projects: 3, going: 2, thisWeek: 120, owed: [{ amount: 10000, currency: "PKR" }, { amount: 300, currency: "USD" }] });
   assert.strictEqual(c.projectView("nope", world, today), null);
 });
+// ---------- Capture knows more ----------
+{
+  const today = "2026-12-23";
+  const t0 = Date.UTC(2026, 11, 20, 8);
+  const rec = (id, kind, data, at = t0) => ({ id, kind, data, created_at: at, updated_at: at, deleted: 0 });
+  const people = [
+    rec("per_me00001", "person", { name: "Sam", relation: "me" }),
+    rec("per_sana001", "person", { name: "Sana", relation: "wife", phone: "0300 1112223" }),
+    rec("per_bilal01", "person", { name: "Bilal Khan", relation: "other", notes: "From school", details: [{ label: "Shoe size", value: "42" }] }),
+    rec("per_mom0001", "person", { name: "Ruth", relation: "parent" }),
+  ];
+  const refs = people.map((p) => ({ id: p.id, name: p.data.name, relation: p.data.relation }));
+  const memories = [
+    rec("mem_tea0001", "memory", { text: "I take my tea without sugar", type: "preference" }),
+    rec("mem_milk001", "memory", { text: "The usual milk is the blue 1.5 litre one", type: "fact", topic: "groceries" }),
+    rec("mem_gym0001", "memory", { text: "I go to the gym on Sundays", type: "routine" }),
+    rec("mem_trip001", "memory", { text: "Staying in Lahore this week", type: "temporary", until: "2026-12-27" }),
+    rec("mem_old0001", "memory", { text: "Fasting on Mondays", type: "temporary", until: "2026-11-30" }),
+    rec("mem_bila001", "memory", { text: "He is allergic to peanuts", type: "fact", related_ids: ["per_bilal01"] }),
+  ];
+  const world = {
+    person: people,
+    memory: memories,
+    project: [
+      rec("prj_done001", "project", { name: "Old site", status: "done" }, t0 + 5),
+      rec("prj_shop001", "project", { name: "Shop rebuild", status: "active", client_id: "cli_acme001", currency: "USD" }, t0 + 1),
+      rec("prj_idea001", "project", { name: "Recipe app", status: "idea" }, t0 + 9),
+    ],
+    client: [rec("cli_acme001", "client", { name: "Acme Foods" })],
+    interest: [rec("int_oud0001", "interest", { name: "Oud" }), rec("int_gone001", "interest", { name: "Chess", archived: true })],
+    profile: [rec("profile_me", "profile", { name: "Sam", day_start: "12:00", day_end: "00:00", reply: "short", brief_skip: ["money"] })],
+  };
+
+  ok("capture knows: About you, the memories the words touch, projects and interests, and no more", () => {
+    const k = c.captureKnows("get the usual milk", world, today);
+    assert.deepStrictEqual(k.profile, { name: "Sam", day_start: "12:00", day_end: "00:00" }, "not how the briefing is set up");
+    const texts = k.memories.map((m) => m.text);
+    assert.ok(texts.includes("I take my tea without sugar"), "preferences always");
+    assert.ok(texts.includes("The usual milk is the blue 1.5 litre one"), "the ones the words touch");
+    assert.ok(texts.includes("Staying in Lahore this week"), "what's true for now");
+    assert.ok(!texts.includes("I go to the gym on Sundays") && !texts.includes("Fasting on Mondays") && !texts.includes("He is allergic to peanuts"), texts.join(" | "));
+    assert.deepStrictEqual(k.projects, [{ id: "prj_shop001", name: "Shop rebuild", status: "active", client: "Acme Foods", currency: "USD" }, { id: "prj_idea001", name: "Recipe app", status: "idea" }], "a finished one stays out");
+    assert.deepStrictEqual(k.interests, [{ id: "int_oud0001", name: "Oud" }]);
+    // naming someone brings what's remembered about them; naming a finished project brings it back
+    const b = c.captureKnows("dinner with Bilal, and 2 hours on the old site", world, today);
+    assert.ok(b.memories.some((m) => m.text === "He is allergic to peanuts" && m.about === "Bilal Khan"), JSON.stringify(b.memories));
+    assert.strictEqual(b.projects[0].name, "Old site");
+    const empty = c.captureKnows("milk", {}, today);
+    assert.deepStrictEqual(empty, { profile: null, memories: [], projects: [], interests: [] });
+  });
+
+  ok("capture: someone new, something to remember, practice and work are cleaned", () => {
+    const ctx = { today, interests: [{ id: "int_oud0001", name: "Oud" }], projects: [{ id: "prj_shop001", name: "Shop rebuild" }] };
+    const a = c.cleanActions(
+      [
+        { type: "person", name: " Hina  Shah ", relation: "Friend", phone: "0301 2223334", details: [{ label: "Shoe size", value: 38 }, { label: "Ring", value: "7" }] },
+        { type: "person", name: "Sam", relation: "me" },
+        { type: "memory", text: "Hina doesn't eat beef", memory_type: "preference", person: "Hina", until: "2020-01-01" },
+        { type: "memory", text: "wifi password: hunter22!", memory_type: "fact" },
+        { type: "practice", interest: "int_oud0001", minutes: "30", date: "2027-01-01" },
+        { type: "practice", interest: "oud", minutes: 15 },
+        { type: "practice", interest: "Swimming", minutes: 45, date: "2026-12-22" },
+        { type: "practice", interest: "int_unknown1", minutes: 45 },
+        { type: "practice", interest: "Oud", minutes: 5000 },
+        { type: "work", project: "prj_shop001", work_type: "time", minutes: 90, note: "checkout" },
+        { type: "work", project: "prj_shop001", work_type: "payment", amount: "50,000" },
+        { type: "work", project: "prj_nope001", work_type: "payment", amount: 7000, note: "logo" },
+        { type: "work", project: "prj_nope001", work_type: "time", minutes: 60 },
+        { type: "event", title: "Dinner", date: "2026-12-24", person: "Hina" },
+      ],
+      ctx,
+    );
+    assert.deepStrictEqual(a.map((x) => x.type), ["person", "memory", "clip", "practice", "practice", "practice", "work", "work", "money", "event"], JSON.stringify(a));
+    assert.deepStrictEqual(a[0], { type: "person", name: "Hina Shah", relation: "friend", phone: "0301 2223334", details: [{ label: "Shoe size", value: "38" }, { label: "Ring", value: "7" }] });
+    assert.deepStrictEqual(a[1], { type: "memory", text: "Hina doesn't eat beef", memory_type: "preference", person: "Hina" }, "an end that has gone by isn't one");
+    assert.strictEqual(a[2].text, "wifi password: hunter22!", "a password is saved text, never remembered");
+    assert.deepStrictEqual(a[3], { type: "practice", interest: "int_oud0001", name: "Oud", minutes: 30, date: today }, "practice isn't in the future");
+    assert.strictEqual(a[4].interest, "int_oud0001", "found by its name");
+    assert.deepStrictEqual(a[5], { type: "practice", interest: null, name: "Swimming", minutes: 45, date: "2026-12-22" });
+    assert.deepStrictEqual(a[8], { type: "money", money_type: "income", amount: 7000, category: "Freelance", note: "logo", date: today }, "money for work that isn't theirs is still money");
+    // cleaned twice (what was proposed goes back to be changed) says the same
+    assert.deepStrictEqual(JSON.parse(JSON.stringify(c.cleanActions(a, ctx))), JSON.parse(JSON.stringify(a)));
+  });
+
+  ok("capture: what's already there is a change or said, never a second copy", () => {
+    const run = (actions) => c.settleCapture(actions, { people, memories, today });
+    const p = run([{ type: "person", name: "bilal khan", relation: "friend", phone: "0333 4445556", notes: "Moved to Karachi", details: [{ label: "shoe size", value: "43" }] }]);
+    assert.deepStrictEqual(p.actions, [{ type: "change", id: "per_bilal01", kind: "person", title: "Bilal Khan", set: { phone: "0333 4445556", relation: "friend", notes: "From school\nMoved to Karachi", details: [{ label: "shoe size", value: "43" }] } }]);
+    assert.deepStrictEqual(run([{ type: "person", name: "Sana", relation: "wife", phone: "03001112223" }]), { actions: [], already: ["Sana is already in People."] });
+    assert.strictEqual(run([{ type: "person", name: "Sam", relation: "friend" }]).actions[0].type, "person", "a friend with your name isn't you");
+    const m = run([
+      { type: "memory", text: "I take my tea without sugar.", memory_type: "preference" },
+      { type: "memory", text: "The usual milk is the green 1.5 litre one", memory_type: "fact" },
+      { type: "memory", text: "Fasting on Mondays", memory_type: "routine" },
+      { type: "memory", text: "Bilal likes cricket", memory_type: "fact", person: "Bilal" },
+      { type: "memory", text: "bilal likes cricket", memory_type: "fact" },
+    ]);
+    assert.deepStrictEqual(m.already, ["You have this already: “I take my tea without sugar”."]);
+    assert.deepStrictEqual(m.actions.map((x) => [x.type, x.id, x.set]), [
+      ["change", "mem_milk001", { text: "The usual milk is the green 1.5 litre one" }],
+      ["change", "mem_old0001", { type: "routine", until: null }],
+      ["memory", undefined, undefined],
+    ], JSON.stringify(m));
+    assert.strictEqual(c.changeWords("memory", memories[4].data, { type: "routine", until: null }, { today }), "Type For now → Routine · True until Mon 30 Nov → no end");
+  });
+
+  ok("capture: saved in order: someone new first, a new interest once, work as the Work page saves it", () => {
+    const made = [];
+    const logs = [];
+    const create = (kind, data) => (made.push({ kind, data }), `new_${kind}_${made.length}`);
+    const ids = c.saveActions(
+      [
+        { type: "event", title: "Dinner", date: today, time: "20:00", person: "Hina" },
+        { type: "memory", text: "Hina doesn't eat beef", memory_type: "preference", person: "Hina" },
+        { type: "date", title: "Hina's birthday", date_kind: "birthday", month: 3, day: 5, person: "Hina" },
+        { type: "practice", interest: null, name: "Swimming", minutes: 45, date: today },
+        { type: "practice", interest: null, name: "swimming", minutes: 10, date: today },
+        { type: "practice", interest: "int_oud0001", name: "Oud", minutes: 20, date: today },
+        { type: "work", project: "prj_shop001", work_type: "payment", amount: 50000, date: today },
+        { type: "person", name: "Hina Shah", relation: "friend" },
+      ],
+      { currency: "PKR", people: refs, create, addMore: () => {}, logWork: (d) => (logs.push(d), "wl_1") },
+    );
+    assert.deepStrictEqual(made.map((m) => m.kind), ["interest", "person", "event", "memory", "date", "practice", "practice", "practice"]);
+    const hina = "new_person_2";
+    assert.deepStrictEqual([made[2].data.person_id, made[3].data.related_ids, made[4].data.person_id], [hina, [hina], hina], "linked to the person made with them");
+    assert.deepStrictEqual(made.slice(5).map((m) => m.data.interest_id), ["new_interest_1", "new_interest_1", "int_oud0001"]);
+    assert.deepStrictEqual(logs, [{ project_id: "prj_shop001", type: "payment", date: today, amount: 50000, note: undefined }]);
+    assert.strictEqual(ids.length, 9);
+  });
+
+  ok("capture: who someone is: a name, what they are to you, or nobody when it could be two", () => {
+    const f = (s, extra = []) => (c.findPerson(refs.concat(extra), s) || {}).id;
+    assert.deepStrictEqual([f("Sana"), f("my wife"), f("meri biwi"), f("Ammi"), f("Bilal"), f("nobody")], ["per_sana001", "per_sana001", "per_sana001", "per_mom0001", "per_bilal01", undefined]);
+    assert.strictEqual(f("Ammi", [{ id: "per_dad0001", name: "Joe", relation: "parent" }]), undefined, "either parent: neither");
+    assert.strictEqual(f("Bilal", [{ id: "per_bilal02", name: "Bilal Ahmed", relation: "work" }]), undefined);
+    assert.strictEqual(f("Bilal Ahmed", [{ id: "per_bilal02", name: "Bilal Ahmed", relation: "work" }]), "per_bilal02");
+  });
+
+  ok("capture: a reminder is shown in the owner's time, and the app's own nudges aren't what they just added", () => {
+    const at = Date.UTC(2026, 11, 24, 3, 30);
+    const recs = [rec("rem_bank001", "reminder", { text: "Call the bank", at, done: false }, t0 + 9), rec("ndg_app0001", "nudge", { text: "Domain expires", due_at: at, status: "pending", created_by: "app" }, t0 + 10)];
+    const shown = c.captureRecords(recs, "move it to 10", { now: t0 + 1000 });
+    assert.deepStrictEqual(shown.map((r) => r.id), ["rem_bank001"]);
+    const karachi = (ms) => ({ date: new Date(ms + 5 * 3600000).toISOString().slice(0, 10), time: new Date(ms + 5 * 3600000).toISOString().slice(11, 16) });
+    assert.ok(/Tomorrow · 8:30\s?am/i.test(c.captureRecordLines(shown, { currency: "PKR", today, now: t0 + 1000, local: karachi })[0]), c.captureRecordLines(shown, { currency: "PKR", today, now: t0 + 1000, local: karachi })[0]);
+    assert.deepStrictEqual(c.captureRecords(recs.concat(rec("mem_far0001", "memory", { text: "Old" }, 1)), "x", { now: t0 + 1000, include: ["mem_far0001"] })[0].id, "mem_far0001", "what a proposal is about is always there");
+  });
+}
+
 console.log(`core: ${n} checks passed`);

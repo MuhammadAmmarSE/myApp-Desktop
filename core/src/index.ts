@@ -27,3 +27,4 @@ export * from "./memory";
 export * from "./plans";
 export * from "./about";
 export * from "./brief";
+export * from "./knows";

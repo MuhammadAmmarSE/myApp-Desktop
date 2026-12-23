@@ -2,13 +2,16 @@
 // proposed action is shown. The server cleans what the AI says; it is cleaned again here
 // (core's cleanActions), shown, and only what you keep is saved. Besides new things, an action can
 // change or delete something you already have ("the 1500 top-up I just added, make it 2000"): the
-// records the words may be about go with the words, and only one of those can be changed.
-import { ArrowRightLeft, Banknote, BellRing, Bookmark, CalendarDays, Cake, CheckSquare, HandCoins, NotebookPen, PencilLine, PiggyBank, ShoppingCart, Trash2, Wallet, type LucideIcon } from "lucide-react";
-import { captureGetter, changeWords, cleanActions, dayWord, describeRecord, isoDate, isoTime, KIND_SPECS, money, monthDay, POT_TYPE_META, qtyLabel, ruleWords, time12, WEEKDAYS_LONG, type Action, type ActionType, type CaptureRecord, type Found, type PersonRef, type PotSplit, type PotType } from "@myapp/core";
+// records the words may be about go with the words, and only one of those can be changed. The words
+// also go with a little of what the app knows (About you, the memories they touch, your projects and
+// interests), and what it would add that's there already becomes a change to it, or is only said.
+import { ArrowRightLeft, Banknote, BellRing, Bookmark, Brain, Briefcase, CalendarDays, Cake, CheckSquare, HandCoins, NotebookPen, PencilLine, PiggyBank, ShoppingCart, Timer, Trash2, UserRound, Wallet, type LucideIcon } from "lucide-react";
+import { captureGetter, changeWords, cleanActions, dayWord, describeRecord, KIND_SPECS, money, monthDay, newerCard, NEWER_ACTIONS, POT_TYPE_META, qtyLabel, ruleWords, settleCapture, time12, type Action, type ActionType, type CaptureKnows, type CaptureRecord, type Found, type PersonRef, type PotSplit, type PotType, type Rec } from "@myapp/core";
 import { api } from "./api";
+import { requestContext } from "./assistant";
 
-export const ACTION_ICON: Record<ActionType, LucideIcon> = { todo: CheckSquare, item: ShoppingCart, event: CalendarDays, reminder: BellRing, money: Wallet, note: NotebookPen, clip: Bookmark, date: Cake, fund: HandCoins, pot: PiggyBank, pot_move: ArrowRightLeft, owed: Banknote, owed_move: Banknote, change: PencilLine, remove: Trash2 };
-export const ACTION_AREA: Record<ActionType, string> = { todo: "To-do", item: "List", event: "Calendar", reminder: "Reminder", money: "Money", note: "Note", clip: "Saved", date: "Date", fund: "Hisaab", pot: "New pot", pot_move: "Pots", owed: "With others", owed_move: "With others", change: "Change", remove: "Delete" };
+export const ACTION_ICON: Record<ActionType, LucideIcon> = { todo: CheckSquare, item: ShoppingCart, event: CalendarDays, reminder: BellRing, money: Wallet, note: NotebookPen, clip: Bookmark, date: Cake, fund: HandCoins, pot: PiggyBank, pot_move: ArrowRightLeft, owed: Banknote, owed_move: Banknote, person: UserRound, memory: Brain, practice: Timer, work: Briefcase, change: PencilLine, remove: Trash2 };
+export const ACTION_AREA: Record<ActionType, string> = { todo: "To-do", item: "List", event: "Calendar", reminder: "Reminder", money: "Money", note: "Note", clip: "Saved", date: "Date", fund: "Hisaab", pot: "New pot", pot_move: "Pots", owed: "With others", owed_move: "With others", person: "Person", memory: "Remember", practice: "Practice", work: "Work", change: "Change", remove: "Delete" };
 
 // a hisaab still open, as Capture tells the server about it (left: what's with you, below 0 owed)
 export type OpenFund = { id: string; from: string; purpose: string; left: number };
@@ -16,6 +19,10 @@ export type OpenFund = { id: string; from: string; purpose: string; left: number
 export type OpenPot = { id: string; name: string; type: PotType; balance: number; rule?: boolean };
 // your money with someone, as Capture tells the server about it (left: still with them)
 export type OpenOwed = { id: string; who: string; type: "keeping" | "loan"; left: number };
+
+// what the main window's records say about some words (lib/captureWorld.ts makes it)
+export type CaptureWorld = { records: CaptureRecord[]; knows: CaptureKnows; people: Rec<"person">[]; memories: Rec<"memory">[] };
+export const NO_WORLD: CaptureWorld = { records: [], knows: { profile: null, memories: [], projects: [], interests: [] }, people: [], memories: [] };
 
 // a pot's name for a card: "new" = the pot made in the same capture, null = money not in a pot
 export function potNameOf(actions: Action[], keep: boolean[], pots: OpenPot[]) {
@@ -33,6 +40,7 @@ export const EXAMPLES = [
   "Pay electricity bill by Friday, paid 1,200 for fuel today",
   "Meeting with Bilal Monday 3pm at his office",
   "Save my car's chassis no: NZE161-0123456",
+  "Remember: I don't take sugar in my tea",
   "What can you do for me?",
 ];
 
@@ -50,7 +58,8 @@ export function whoseOf(actions: Action[], keep: boolean[], funds: OpenFund[]) {
 // the words a card shows, and which field the title edits ("" = it can't be edited here: a change
 // or a delete of something you have). rules: how an income with no split of its own is split by
 // your pots' rules ([] = not split); true = it is, but the split isn't known here. saved: something
-// you already have, as it is now; area: the card's label when it isn't the action's own
+// you already have, as it is now; projects: yours, by id; area: the card's label when it isn't the
+// action's own
 export function describe(
   a: Action,
   currency: string,
@@ -59,6 +68,7 @@ export function describe(
   rules: (amount: number) => PotSplit[] | true = () => [],
   owed: OpenOwed[] = [],
   saved: (id: string) => Found | null = () => null,
+  projects: CaptureKnows["projects"] = [],
 ): { title: string; edit: string; detail: string; area?: string } {
   const theirs = (ref?: string) => (whose(ref) ? ` · with ${whose(ref)} money` : "");
   const splitWords = (sp: { name: string; amount: number }[]) => sp.map((x) => `${x.name} ${money(x.amount, currency)}`).join(", ");
@@ -68,7 +78,7 @@ export function describe(
     case "item":
       return { title: qtyLabel(a.name, a.qty), edit: "name", detail: `${a.list === "grocery" ? "Grocery" : "Shopping"} · ${a.mode === "online" ? "order online" : a.today ? "buy today" : "buy later"}${theirs(a.from_fund)}` };
     case "event":
-      return { title: a.title, edit: "title", detail: [dayWord(a.date), a.time ? time12(a.time) : "", a.place || ""].filter(Boolean).join(" · ") };
+      return { title: a.title, edit: "title", detail: [dayWord(a.date), a.time ? time12(a.time) : "", a.place || "", a.person ? `with ${a.person}` : ""].filter(Boolean).join(" · ") };
     case "reminder":
       return { title: a.text, edit: "text", detail: `${dayWord(a.date)} at ${time12(a.time)}` };
     case "money": {
@@ -114,6 +124,11 @@ export function describe(
       const after = o ? (a.move === "more" ? o.left + a.amount : Math.max(0, o.left - a.amount)) : null;
       return { title: a.note || who, edit: "note", detail: [word, dayWord(a.date), after != null ? `${money(after, currency)} left with ${who}` : ""].filter(Boolean).join(" · ") };
     }
+    case "person":
+    case "memory":
+    case "practice":
+    case "work":
+      return newerCard(a, { currency, projectOf: (id) => projects.find((p) => p.id === id) });
     case "change": {
       const was = saved(a.id);
       return { title: a.title, edit: "", area: `Change · ${KIND_SPECS[a.kind].label}`, detail: changeWords(a.kind, was ? was.data : null, a.set, { currency }) };
@@ -128,21 +143,23 @@ export function describe(
 
 // speak / speak_done: when you said it, a line to read aloud (ending with "shall I save it?") and
 // what to say once it's saved, both in your language
-export type CaptureResult = { summary: string; reply: string; assistant: boolean; actions: Action[]; speak?: string; speak_done?: string };
+// already: what it would have added that's there already, in words
+export type CaptureResult = { summary: string; reply: string; assistant: boolean; actions: Action[]; already: string[]; speak?: string; speak_done?: string };
 
 // revise: what was proposed for this text and what you said about it ("make it 30,000"): the whole
-// result comes back with the change made. records: what you already have that the words may be
-// about (core's captureRecords); a change or a delete can only name one of those
+// result comes back with the change made. world: what you already have that the words may be about
+// (a change or a delete can only name one of those), and what the app knows that helps read them
 export async function sortOut(
   text: string,
-  ctx: { currency: string; people: PersonRef[]; funds?: OpenFund[]; pots?: OpenPot[]; owed?: OpenOwed[]; records?: CaptureRecord[]; spoken?: boolean },
+  ctx: { currency: string; people: PersonRef[]; funds?: OpenFund[]; pots?: OpenPot[]; owed?: OpenOwed[]; world?: CaptureWorld; spoken?: boolean },
   revise?: { actions: Action[]; correction: string },
 ): Promise<CaptureResult> {
   const funds = (ctx.funds || []).slice(0, 20);
   const pots = (ctx.pots || []).slice(0, 30);
   const owed = (ctx.owed || []).slice(0, 20);
-  const records = (ctx.records || []).slice(0, 30);
-  const now = new Date();
+  const { records: all, knows, people, memories } = ctx.world || NO_WORLD;
+  const records = all.slice(0, 30);
+  const { today, time, weekday, tz } = requestContext();
   const r = await api<{ summary?: string; reply?: string; assistant?: boolean; actions?: Action[]; speak?: string; speak_done?: string }>(
     "POST",
     "/ai/capture",
@@ -150,9 +167,13 @@ export async function sortOut(
       text,
       revise,
       context: {
-        today: isoDate(now),
-        time: isoTime(now),
-        weekday: WEEKDAYS_LONG[now.getDay()],
+        today,
+        time,
+        weekday,
+        tz,
+        // the cards this version can save that an older one couldn't
+        accepts: NEWER_ACTIONS,
+        ...knows,
         currency: ctx.currency,
         people: ctx.people.map((p) => ({ name: p.name, relation: p.relation })),
         funds,
@@ -164,8 +185,11 @@ export async function sortOut(
     },
     { timeoutMs: 60000 },
   );
+  const clean = cleanActions(r.actions, { today, funds: funds.map((f) => f.id), pots: pots.map((p) => p.id), owed: owed.map((o) => o.id), interests: knows.interests, projects: knows.projects, get: captureGetter(records) });
+  const { actions, already } = settleCapture(clean, { people, memories, today });
   return {
-    actions: cleanActions(r.actions, { today: isoDate(now), funds: funds.map((f) => f.id), pots: pots.map((p) => p.id), owed: owed.map((o) => o.id), get: captureGetter(records) }),
+    actions,
+    already,
     summary: typeof r.summary === "string" ? r.summary : "",
     reply: typeof r.reply === "string" ? r.reply.trim() : "",
     assistant: r.assistant === true,

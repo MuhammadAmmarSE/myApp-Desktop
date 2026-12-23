@@ -8,12 +8,12 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import clsx from "clsx";
 import { ArrowRight, Check, CornerDownLeft, ExternalLink, NotebookPen, RotateCcw, Sparkles, X } from "lucide-react";
-import { captureGetter, saveActions, wantsBrief, type Action, type CaptureRecord, type Found, type PersonRef, type Relation } from "@myapp/core";
+import { captureGetter, saveActions, wantsBrief, type Action, type Found, type PersonRef, type Relation } from "@myapp/core";
 import type { Draft, QuickContext } from "@shared/ipc";
 import { Button, Kbd, Spin } from "@/components/ui";
 import { Orb, type OrbState } from "@/components/orb/Orb";
 import { applyTheme } from "@/theme";
-import { ACTION_AREA, ACTION_ICON, describe, potNameOf, sortOut, whoseOf } from "@/lib/capture";
+import { ACTION_AREA, ACTION_ICON, describe, NO_WORLD, potNameOf, sortOut, whoseOf, type CaptureWorld } from "@/lib/capture";
 import { ApiError } from "@/lib/api";
 import { bridge, isMac } from "@/lib/bridge";
 import { useListen } from "@/lib/listen";
@@ -27,8 +27,10 @@ export default function Quick() {
   const [phase, setPhase] = useState<Phase>("input");
   const [actions, setActions] = useState<Action[]>([]);
   const [keep, setKeep] = useState<boolean[]>([]);
-  // what you already have that the words may be about, as the main window sent it
-  const [records, setRecords] = useState<CaptureRecord[]>([]);
+  // what you already have that the words may be about and what the app knows, as the main window
+  // sent it
+  const [world, setWorld] = useState<CaptureWorld>(NO_WORLD);
+  const [already, setAlready] = useState<string[]>([]);
   const [reply, setReply] = useState("");
   const [summary, setSummary] = useState("");
   const [error, setError] = useState("");
@@ -47,7 +49,8 @@ export default function Quick() {
     setPhase("input");
     setActions([]);
     setKeep([]);
-    setRecords([]);
+    setWorld(NO_WORLD);
+    setAlready([]);
     setReply("");
     setSummary("");
     setError("");
@@ -109,9 +112,11 @@ export default function Quick() {
     setPhase("thinking");
     setError("");
     try {
-      const recs = (await bridge.quick.records(t).catch(() => [])) as CaptureRecord[];
-      const r = await sortOut(t, { currency, people, funds, pots, owed, records: recs });
-      setRecords(recs);
+      const w = await bridge.quick.records(t).catch(() => null);
+      const has: CaptureWorld = { ...NO_WORLD, ...(w as Partial<CaptureWorld> | null), knows: w?.knows || NO_WORLD.knows };
+      const r = await sortOut(t, { currency, people, funds, pots, owed, world: has });
+      setWorld(has);
+      setAlready(r.already);
       setActions(r.actions);
       setKeep(r.actions.map(() => true));
       setReply(r.reply);
@@ -141,6 +146,11 @@ export default function Quick() {
         addMore: (fund_id, move) => drafts.push({ kind: "fund_more", data: { fund_id, move } }),
         addPotMove: (pot_id, move) => drafts.push({ kind: "pot_move", data: { pot_id, move } }),
         addOwedMove: (owed_id, move) => drafts.push({ kind: "owed_move", data: { owed_id, move } }),
+        logWork: (data) => {
+          const ref = `new:${drafts.length}`;
+          drafts.push({ kind: "work_log", data, ref });
+          return ref;
+        },
         update: (id, kind, set) => drafts.push({ kind: "update", data: { id, kind, set } }),
         remove: (id, kind) => drafts.push({ kind: "remove", data: { id, kind } }),
       },
@@ -182,7 +192,7 @@ export default function Quick() {
 
   const orb: OrbState = phase === "thinking" || voice.writing ? "thinking" : phase === "saved" ? "done" : phase === "error" ? "error" : text || voice.listening ? "listening" : "idle";
   const chosen = keep.filter(Boolean).length;
-  const saved: (id: string) => Found | null = useMemo(() => captureGetter(records), [records]);
+  const saved: (id: string) => Found | null = useMemo(() => captureGetter([...world.people, ...world.memories, ...world.records]), [world]);
 
   return (
     <div className="flex h-full items-start justify-center p-3" data-testid="quick">
@@ -250,7 +260,7 @@ export default function Quick() {
                     {reply && <p className="selectable rounded-[11px] bg-accent-soft/60 px-3 py-2 text-[13px]">{reply}</p>}
                     {summary && actions.length > 0 && <div className="px-1 text-[12px] text-text2">{summary}</div>}
                     {actions.map((a, i) => {
-                      const d = describe(a, currency, whoseOf(actions, keep, funds), potNameOf(actions, keep, pots), rules, owed, saved);
+                      const d = describe(a, currency, whoseOf(actions, keep, funds), potNameOf(actions, keep, pots), rules, owed, saved, world.knows.projects);
                       const Icon = ACTION_ICON[a.type];
                       const on = keep[i];
                       return (
@@ -277,7 +287,12 @@ export default function Quick() {
                         </motion.button>
                       );
                     })}
-                    {!actions.length && !reply && <div className="px-1 text-[12.5px] text-text2">Nothing to save in that.</div>}
+                    {already.map((a) => (
+                      <div key={a} className="px-1 text-[12.5px] text-text2">
+                        {a}
+                      </div>
+                    ))}
+                    {!actions.length && !reply && !already.length && <div className="px-1 text-[12.5px] text-text2">Nothing to save in that.</div>}
                   </motion.div>
                 )}
               </AnimatePresence>

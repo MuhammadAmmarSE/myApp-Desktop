@@ -201,6 +201,26 @@ function captureTurn(body) {
   if (/spent 1500 on a claude top-up/i.test(text)) return { summary: "Your Claude top-up.", actions: [{ type: "money", money_type: "expense", amount: 1500, category: "Bills", note: "Claude top-up", date: day(0) }] };
   if (/make that 2000/i.test(text)) return { summary: "The Claude top-up, 2,000 instead of 1,500.", actions: [{ type: "change", id: savedId("Claude top-up"), set: { amount: "2,000" } }] };
   if (/delete the claude top-up/i.test(text)) return { summary: "The Claude top-up, deleted.", actions: [{ type: "remove", id: savedId("Claude top-up") }] };
+  // "Hina from work …": someone new, something to remember about her, practice, a payment and a plan
+  // with her (the interest's and the project's ids are in what the app sent; the summary says the
+  // time zone and the memories it was told); "Hina again" says some of it over
+  const named = (name) => (sys.match(new RegExp(`id ([\\w-]+) = ${name}\\b`)) || [])[1];
+  const hina = { type: "person", name: "Hina Shah", relation: "work", phone: "0301 2223334" };
+  const beef = { type: "memory", text: "Hina doesn't eat beef", memory_type: "preference", person: "Hina Shah" };
+  if (/hina from work/i.test(text))
+    return {
+      summary: `Zone ${(sys.match(/local time, ([\w/+-]+)\)/) || [])[1]}.`,
+      actions: [
+        beef,
+        hina,
+        { type: "practice", interest: named("Guitar"), minutes: 30, date: day(0) },
+        { type: "practice", interest: "Pottery", minutes: 45, date: day(0) },
+        { type: "work", project: named("Traders website"), work_type: "payment", amount: 25000, note: "milestone 2", date: day(0) },
+        { type: "event", title: "Dinner with Hina", date: day(2), time: "20:00", person: "Hina Shah" },
+      ],
+    };
+  if (/hina again/i.test(text)) return { summary: "Hina in People, and what she doesn't eat.", actions: [hina, beef] };
+  if (/hina's number/i.test(text)) return { summary: "Hina's new number.", actions: [Object.assign({}, hina, { phone: "0345 9998887" })] };
   if (/various load/i.test(text)) return { summary: "What you paid.", actions: [{ type: "money", money_type: "expense", amount: 30000, category: "Other", note: "Paid to various load", date: day(0) }] };
   return {
     summary: "Two things to buy today, a reminder and what you paid.",

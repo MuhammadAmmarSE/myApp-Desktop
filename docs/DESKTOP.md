@@ -50,7 +50,13 @@ main process (Node)                       screens (Chromium, sandboxed)
   with the words, and saves a change as an
   `update` draft (`{ id, kind, set }`) or a `remove` draft that the main window checks again
   (`lib/proposals.ts` `applyChange`) and makes, with Undo on the toast. Capture does the same
-  with the records it has.
+  with the records it has. The answer to that question (`lib/captureWorld.ts` `worldFor`) also
+  carries what else helps read the words (core's `captureKnows`: About you, the memories they
+  touch, projects, interests) and the people and memories already there, so core's `settleCapture`
+  can turn a repeat into a change before a card shows. If the main window doesn't answer in time
+  the words still go, without them (`NO_WORLD`). New people are saved first and the rest of the
+  same capture can be about them; time and payments on a project are `work_log` drafts the main
+  window saves as the Work page does (`logWork`).
 - **The assistant** (`/api/operator/*`) streams a run's events with a long poll. A step that
   needs approval shows in the chat and in a banner on every page; approving calls
   `confirmIdentity()`: Touch ID on a Mac that has it, otherwise your account password, which the

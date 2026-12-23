@@ -645,8 +645,10 @@ const RELATION_WORD: Record<string, string> = { me: "Me", wife: "Wife", husband:
 const join = (parts: unknown[]) => parts.filter((p) => p !== undefined && p !== null && p !== "" && p !== false).join(" · ");
 
 // A record as a title and one line under it, the way the screens show it
-export function describeRecord(kind: Kind, d: any, opts: { currency?: string; today?: string } = {}): { title: string; detail: string } {
+// (local: a moment as the owner's day and time, when this runs somewhere with another clock)
+export function describeRecord(kind: Kind, d: any, opts: { currency?: string; today?: string; local?: (ms: number) => { date: string; time: string } } = {}): { title: string; detail: string } {
   const today = opts.today || isoDate();
+  const local = opts.local || ((ms: number) => ({ date: isoDate(new Date(ms)), time: isoTime(new Date(ms)) }));
   const cur = d && d.currency ? d.currency : opts.currency || "PKR";
   const day = (s: unknown) => (isValidDate(s) ? dayWord(s, today) : "");
   const t = (s: unknown) => (isValidTime(s) ? time12(s) : "");
@@ -693,8 +695,8 @@ export function describeRecord(kind: Kind, d: any, opts: { currency?: string; to
     case "event":
       return { title: d.title || "Event", detail: join([day(d.date), t(d.time), d.place]) };
     case "reminder": {
-      const at = typeof d.at === "number" ? new Date(d.at) : null;
-      const when = at ? join([day(isoDate(at)), time12(isoTime(at))]) : join([day(d.date), t(d.time)]);
+      const at = typeof d.at === "number" ? local(d.at) : null;
+      const when = at ? join([day(at.date), time12(at.time)]) : join([day(d.date), t(d.time)]);
       return { title: d.text || "Reminder", detail: join([d.done ? "Done" : "", when]) };
     }
     case "car":
@@ -731,8 +733,8 @@ export function describeRecord(kind: Kind, d: any, opts: { currency?: string; to
     case "profile":
       return { title: d.name ? `About you: ${d.name}` : "About you", detail: profileSummary(d) };
     case "nudge": {
-      const at = typeof d.due_at === "number" ? new Date(d.status === "snoozed" && d.snooze_until ? d.snooze_until : d.due_at) : null;
-      const when = at ? `${dayWord(isoDate(at), today)} at ${time12(isoTime(at))}` : "";
+      const at = typeof d.due_at === "number" ? local(d.status === "snoozed" && d.snooze_until ? d.snooze_until : d.due_at) : null;
+      const when = at ? `${dayWord(at.date, today)} at ${time12(at.time)}` : "";
       const state = d.status === "snoozed" ? "Snoozed" : d.status === "done" ? "Done" : d.status === "dismissed" ? "Dismissed" : "";
       return { title: d.text || "Nudge", detail: join([d.kind === "question" ? "A question" : d.kind === "message" ? "A message" : "A reminder", when, state]) };
     }
@@ -807,12 +809,14 @@ export function changeWords(kind: Kind, current: any, set: Record<string, unknow
   const cur = (current && current.currency) || opts.currency || "PKR";
   const today = opts.today || isoDate();
   const word = (k: string, v: unknown): string => {
-    if (v === null || v === undefined || v === "") return "nothing";
+    if (v === null || v === undefined || v === "") return k === "until" ? "no end" : "nothing";
     if (MONEY_FIELDS.has(k) && typeof v === "number") return money(v, cur);
     if (typeof v === "string" && isValidDate(v)) return dayWord(v, today);
     if (typeof v === "string" && isValidTime(v)) return time12(v);
     if (k === "split" && Array.isArray(v)) return v.length ? `${v.length === 1 ? "1 pot" : `${v.length} pots`}, ${money(splitTotal(v as any), cur)}` : "none";
     if (k === "rule") return v ? ruleWords(v as any, cur) : "none";
+    if (k === "related_ids" && Array.isArray(v)) return v.length === 1 ? "1 record" : `${v.length} records`;
+    if (kind === "memory" && k === "type") return MEMORY_TYPE_WORD[memoryType({ type: v as any })].name;
     return valueWord(v);
   };
   return Object.entries(set)
@@ -851,6 +855,8 @@ const FIELD_WORD: Record<string, string> = {
   rate_unit: "Rate per",
   pot_id: "Pot",
   target_date: "By",
+  until: "True until",
+  related_ids: "Linked to",
 };
 export const fieldWord = (k: string) => FIELD_WORD[k] || k.charAt(0).toUpperCase() + k.slice(1).replace(/_/g, " ");
 export function valueWord(v: unknown): string {

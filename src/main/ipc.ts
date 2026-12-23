@@ -4,7 +4,7 @@ import fs from "fs";
 import os from "os";
 import path from "path";
 import { app, BrowserWindow, clipboard, dialog, ipcMain, shell, systemPreferences } from "electron";
-import { CH, type Alert, type Command, type Draft, type HttpMethod, type Prefs, type QuickContext, type QuickRecord, type StoredRec } from "@shared/ipc";
+import { CH, type Alert, type Command, type Draft, type HttpMethod, type Prefs, type QuickContext, type QuickKnows, type QuickRecord, type StoredRec } from "@shared/ipc";
 import { request } from "./http";
 import { clearToken, normaliseServer, previousUser, saveSession, session, BUILT_IN_SERVER } from "./session";
 import { loadRecords, markClean, putRecords, setMeta, wipeRecords } from "./records";
@@ -23,7 +23,8 @@ export const clearQuickContext = () => {
 };
 // Quick capture's questions to the main window about your records, waiting for an answer
 let recordAsk = 0;
-const recordAnswers = new Map<number, (records: QuickRecord[]) => void>();
+const recordAnswers = new Map<number, (answer: QuickKnows) => void>();
+const NOTHING: QuickKnows = { records: [], knows: null, people: [], memories: [] };
 const MAX_TEXT_FILE = 50 * 1024 * 1024;
 const MAX_IMAGE = 25 * 1024 * 1024;
 const MAX_SEND_FILE = 10 * 1024 * 1024; // what the server takes, each (20 MB together)
@@ -321,30 +322,31 @@ export function registerIpc() {
   // answers, within a moment, and what comes back is checked before it's passed on
   ipcMain.handle(CH.quickRecords, (e, text: string) => {
     const main = mainWindow;
-    if (!main || main.isDestroyed() || !quickWindow || e.sender !== quickWindow.webContents || typeof text !== "string") return [];
+    if (!main || main.isDestroyed() || !quickWindow || e.sender !== quickWindow.webContents || typeof text !== "string") return NOTHING;
     const id = ++recordAsk;
-    return new Promise<QuickRecord[]>((resolve) => {
+    return new Promise<QuickKnows>((resolve) => {
       const timer = setTimeout(() => {
         recordAnswers.delete(id);
-        resolve([]);
+        resolve(NOTHING);
       }, 2500);
-      recordAnswers.set(id, (records) => {
+      recordAnswers.set(id, (answer) => {
         clearTimeout(timer);
         recordAnswers.delete(id);
-        resolve(records);
+        resolve(answer);
       });
       main.webContents.send(CH.evQuickRecords, { id, text: text.slice(0, 4000) });
     });
   });
-  ipcMain.on(CH.quickRecordsAnswer, (e, id: number, records: QuickRecord[]) => {
+  ipcMain.on(CH.quickRecordsAnswer, (e, id: number, answer: QuickKnows) => {
     const done = recordAnswers.get(id);
     if (!done || !mainWindow || e.sender !== mainWindow.webContents) return;
-    done(
-      (Array.isArray(records) ? records : [])
+    const sound = (v: unknown, max: number): QuickRecord[] =>
+      (Array.isArray(v) ? v : [])
         .filter((r) => r && typeof r.id === "string" && typeof r.kind === "string" && r.data && typeof r.data === "object")
-        .slice(0, 30)
-        .map((r) => ({ id: r.id.slice(0, 64), kind: r.kind.slice(0, 20), data: r.data, updated_at: Number(r.updated_at) || 0 })),
-    );
+        .slice(0, max)
+        .map((r) => ({ id: r.id.slice(0, 64), kind: r.kind.slice(0, 20), data: r.data, updated_at: Number(r.updated_at) || 0 }));
+    const a = answer && typeof answer === "object" ? answer : NOTHING;
+    done({ records: sound(a.records, 30), knows: a.knows && typeof a.knows === "object" ? a.knows : null, people: sound(a.people, 2000), memories: sound(a.memories, 2000) });
   });
   ipcMain.on(CH.quickToMain, (_e, cmd: Command) => {
     hideQuick();

@@ -2,13 +2,14 @@
 // from the tray, the menu, notifications and Quick capture arrive here.
 import { lazy, Suspense, useEffect, useState, type ComponentType } from "react";
 import { MotionConfig, motion } from "motion/react";
-import { actionToRecords, captureRecords, isKind } from "@myapp/core";
+import { actionToRecords, isKind } from "@myapp/core";
 import { talk } from "@/lib/talk";
 import { addMove, useFunds } from "@/lib/funds";
 import { autoSplit, createPot, movePot, usePots } from "@/lib/pots";
 import { owedStep, useOwed } from "@/lib/owed";
 import { applyChange } from "@/lib/proposals";
 import { savedWord } from "@/lib/capture";
+import { logWork, worldFor } from "@/lib/captureWorld";
 import type { Command } from "@shared/ipc";
 import { useApplyTheme, useReduced } from "@/theme";
 import { page as pageMotion } from "@/theme/motion";
@@ -170,9 +171,15 @@ function handleCommand(cmd: Command) {
         n++;
         continue;
       }
+      if (d.kind === "work_log") {
+        logWork(d.data);
+        n++;
+        continue;
+      }
       if (!isKind(d.kind)) continue;
       const data = { ...d.data };
-      for (const k of ["fund_id", "paid_from", "settles", "pot_id"]) if (k in data) data[k] = real(data[k]) ?? null;
+      if (Array.isArray(data.related_ids)) data.related_ids = data.related_ids.map(real).filter((x: unknown) => typeof x === "string");
+      for (const k of ["fund_id", "paid_from", "settles", "pot_id", "person_id", "interest_id"]) if (k in data) data[k] = real(data[k]) ?? null;
       if (Array.isArray(data.split)) data.split = data.split.map((x: any) => ({ ...x, pot_id: real(x && x.pot_id) })).filter((x: any) => typeof x.pot_id === "string");
       // an income with no split of its own: split by your pots' rules, as Capture does
       if (d.kind === "money" && data.type === "income" && !data.paid_from && !(Array.isArray(data.split) && data.split.length)) {
@@ -209,8 +216,9 @@ function ShellEffects() {
     // what came while the shell was getting ready is handled now
     return handleCommands(handleCommand);
   }, []);
-  // Quick capture asks which of your records some words may be about ("make that 2000")
-  useEffect(() => bridge.on("quick-records", ({ id, text }) => bridge.quick.answerRecords(id, captureRecords(Object.values(useRecords.getState().byId), text))), []);
+  // Quick capture asks which of your records some words may be about ("make that 2000"), and what
+  // else the app knows that helps read them
+  useEffect(() => bridge.on("quick-records", ({ id, text }) => bridge.quick.answerRecords(id, worldFor(text))), []);
   // what the Quick capture window needs to know
   useEffect(() => {
     bridge.quick.setContext({
