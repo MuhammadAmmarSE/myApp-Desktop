@@ -1691,6 +1691,51 @@ async function scenario(name, fn, always = false) {
     fs.rmSync(out, { force: true });
   });
 
+  await scenario("assistant: the files it sends show in the chat, open and save as they are; one from the server waits for your yes", async () => {
+    await go("/assistant");
+    await win.getByTestId("chat-list").waitFor();
+    await win.getByRole("button", { name: /Server/ }).first().waitFor({ timeout: 20000 });
+    await win.keyboard.press("n");
+    await win.getByTestId("composer").fill("Send me December as files");
+    await win.getByTestId("send").click();
+    // the one from the work folder says which file and why, and nothing goes before the yes
+    await win.getByTestId("approve").waitFor({ timeout: 30000 });
+    await win.getByTestId("timeline").getByText("you asked for the shop's own sales", { exact: false }).first().waitFor();
+    const files = win.getByTestId("received-file");
+    if ((await files.count()) !== 2) throw new Error(`${await files.count()} files before the yes, not 2`);
+    await files.nth(1).locator("img").waitFor();
+    await win.waitForTimeout(600);
+    await win.screenshot({ path: path.join(OUT, "files-received-ask.png") }).catch(() => {});
+    await win.getByTestId("approve").click();
+    await dialog().getByLabel("Password").fill(PASSWORD);
+    await win.keyboard.press("Enter");
+    await win.getByTestId("timeline").getByText("December's spending, its chart and the shop's sales are here.").waitFor({ timeout: 30000 });
+    await files.filter({ hasText: "shop-sales.csv" }).getByText("You approved this", { exact: false }).waitFor();
+    await win.getByTestId("timeline").getByText("a file that holds keys or passwords", { exact: false }).first().waitFor();
+    if ((await files.count()) !== 3) throw new Error(`${await files.count()} files, not 3 (.env must never go)`);
+    await win.waitForTimeout(600);
+    await win.screenshot({ path: path.join(OUT, "files-received.png") }).catch(() => {});
+    // Save: the same bytes
+    const chart = fs.readFileSync(path.join(ROOT, "resources/icon.png"));
+    const out = path.join(os.tmpdir(), `redline-e2e-chart-${Date.now()}.png`);
+    await app.evaluate(({ dialog, shell }, p) => {
+      dialog.showSaveDialog = async () => ({ canceled: false, filePath: p });
+      shell.openPath = async (f) => ((globalThis.openedFile = f), "");
+    }, out);
+    await win.getByRole("button", { name: "Save chart.png" }).click();
+    await until("the picture saved as it was sent", async () => fs.existsSync(out) && fs.readFileSync(out).equals(chart));
+    fs.rmSync(out, { force: true });
+    // Open: a copy goes to the computer's own app for it
+    await win.getByRole("button", { name: "Open december-spending.csv" }).click();
+    const opened = await until("the file opened", () => app.evaluate(() => globalThis.openedFile));
+    if (path.basename(opened) !== "december-spending.csv" || fs.readFileSync(opened, "utf8") !== "category,total\nFuel,9000\nGroceries,21500\n") throw new Error(`opened ${opened}`);
+    // its copy gone from the server: it says so, and nothing breaks
+    const [[row]] = await db().query("SELECT path FROM op_files WHERE name = 'shop-sales.csv' ORDER BY id DESC LIMIT 1");
+    fs.rmSync(row.path);
+    await win.getByRole("button", { name: "Save shop-sales.csv" }).click();
+    await win.getByText("was cleared from the server to save space", { exact: false }).first().waitFor();
+  });
+
   await scenario("assistant: an unsent message and its photo wait in the box while you're elsewhere; the photo opens large, is cropped, turned and drawn on, and goes edited", async () => {
     await go("/assistant");
     await win.getByTestId("chat-list").waitFor();

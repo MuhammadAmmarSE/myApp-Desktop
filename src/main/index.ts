@@ -5,6 +5,7 @@ import path from "path";
 import { app, BrowserWindow, session as electronSession } from "electron";
 import { CH } from "@shared/ipc";
 import { applyPrefs, clearQuickContext, registerIpc } from "./ipc";
+import { clearOpened } from "./openfile";
 import { whenSignedOut } from "./http";
 import { clearToken, loadSession } from "./session";
 import { flushRecords } from "./records";
@@ -78,6 +79,7 @@ if (!single) {
       broadcast(CH.evCommand, { type: "navigate", to: `/sign-in?notice=${encodeURIComponent(message)}` });
     });
     registerIpc();
+    clearOpened();
     startPower();
     buildMenu();
 

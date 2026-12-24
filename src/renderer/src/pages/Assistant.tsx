@@ -19,7 +19,7 @@ import { Reply } from "@/components/assistant/Reply";
 import { ClaudeReportCard } from "@/components/assistant/ClaudeReport";
 import { CompactedNote } from "@/components/assistant/Compacted";
 import { Composer } from "@/components/assistant/Composer";
-import { SentFiles } from "@/components/assistant/Files";
+import { ReceivedFile, SentFiles } from "@/components/assistant/Files";
 import { availabilityOf, deleteChat, markChat, renameChat, useOperator, type ChatCounts, type Run } from "@/store/operator";
 import { useSettings } from "@/store/settings";
 import { api } from "@/lib/api";
@@ -572,6 +572,7 @@ function TimelineItem({ it, runId }: { it: OpItem; runId: number }) {
   if (it.kind === "claude_report") return <ClaudeReportCard report={it} />;
   if (READ_TOOLS.includes(it.tool)) return <LookedUp step={it} />;
   if (it.tool === "propose_changes" && it.proposal) return <ProposalCard runId={runId} step={it} />;
+  if (it.file) return <ReceivedFile runId={runId} file={it.file} approved={it.ask?.state === "approved"} />;
   return <StepCard step={it} />;
 }
 

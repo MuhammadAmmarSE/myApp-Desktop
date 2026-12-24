@@ -1,5 +1,6 @@
 // What the assistant is told about "now" with each request: your date, time and time zone, so
-// "tomorrow" and "at 5" mean what you mean, and your currency, so amounts are in it.
+// "tomorrow" and "at 5" mean what you mean, and your currency, so amounts are in it. And that this
+// version shows files the assistant sends (files), so it's given the means to.
 import { isoDate } from "@myapp/core";
 import { WEEKDAYS_LONG } from "@/lib/format";
 import { useSettings } from "@/store/settings";
@@ -15,7 +16,7 @@ export const requestContext = () => {
   } catch {
     tz = "";
   }
-  return { today: isoDate(d), time: `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`, weekday: WEEKDAYS_LONG[d.getDay()], tz, currency: useSettings.getState().currency, nudges_self: useSettings.getState().nudges.self };
+  return { today: isoDate(d), time: `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`, weekday: WEEKDAYS_LONG[d.getDay()], tz, currency: useSettings.getState().currency, nudges_self: useSettings.getState().nudges.self, files: true };
 };
 
 // your server's natural voice is on and wanted, and its assistant takes this

@@ -13,5 +13,5 @@
     "composite": true,
     "paths": { "@myapp/core": ["./core/src/index.ts"], "@shared/*": ["./src/shared/*"] }
   },
-  "include": ["electron.vite.config.ts", "vitest.config.mts", "src/main/**/*", "src/preload/**/*", "src/shared/**/*", "core/src/**/*", "test/unit/mainRecords.test.ts"]
+  "include": ["electron.vite.config.ts", "vitest.config.mts", "src/main/**/*", "src/preload/**/*", "src/shared/**/*", "core/src/**/*", "test/unit/mainRecords.test.ts", "test/unit/openfile.test.ts"]
 }

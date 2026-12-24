@@ -16,5 +16,5 @@
     "paths": { "@myapp/core": ["./core/src/index.ts"], "@shared/*": ["./src/shared/*"], "@/*": ["./src/renderer/src/*"] }
   },
   "include": ["src/renderer/src/**/*", "src/shared/**/*", "core/src/**/*", "src/main/timers.ts", "test/unit/**/*"],
-  "exclude": ["test/unit/mainRecords.test.ts"]
+  "exclude": ["test/unit/mainRecords.test.ts", "test/unit/openfile.test.ts"]
 }

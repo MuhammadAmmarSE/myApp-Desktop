@@ -72,6 +72,15 @@ main process (Node)                       screens (Chromium, sandboxed)
   `files: [{ name, data }]`; the server saves and reads them (myapp-backend docs/OPERATOR.md →
   Files). A sent one's Save fetches it from `/runs/:id/files/:fileId` and the main process writes
   it where you choose (`bridge.files.saveFile`, a save dialog; the window never touches the disk).
+- **Files the assistant sends** (`ReceivedFile` in `components/assistant/Files.tsx`): a `file` event
+  puts `step.file` on its `send_file` step (`core.buildTimeline`). The card shows the name, size and
+  pages, and a picture up to 6 MB by itself. Save is the same as above. Open
+  (`bridge.files.openFile`, `src/main/openfile.ts`) writes a copy to a private temporary folder and
+  hands it to the computer's own app for it, only for kinds that can't run anything (`opensHere` in
+  `src/shared/files.ts`: documents, pictures, sound, video, text, a zip; never a program, a script or
+  a web page, which only save). Those copies go at sign-out and when Redline starts. The window says it
+  can do this with `files: true` in the message's `context`; without it the server doesn't offer
+  the tool.
 - **Photos, large and edited** (`components/assistant/PhotoEditor.tsx`, `lib/photoEdit.ts`): a
   photo in the box opens to edit (crop with a box you drag, move and pull by its corners; turn
   left or right; draw in the theme's colours; Undo goes back a step); a sent one opens to look
@@ -525,7 +534,8 @@ assistant knows the whole app, including what's added later.
 In the app's data folder (`%APPDATA%/Redline`, `~/.config/Redline`,
 `~/Library/Application Support/Redline`; `REDLINE_DATA_DIR` moves it): `records.json`,
 `session.json`, `preferences.json`, `reminders.json`. Sign-out empties `records.json` but keeps
-this computer's settings.
+this computer's settings. A file the assistant sent that you opened is copied to the system's
+temporary folder (`redline-opened`), emptied at sign-out and at the next start.
 
 ## Testing
 

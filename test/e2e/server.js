@@ -84,6 +84,19 @@ function operatorTurn(body) {
     const url = `https://accounts.example.com/o/oauth2/auth?response_type=code&client_id=${"0123456789abcdef".repeat(14)}&redirect_uri=https%3A%2F%2Fsdk.example.com%2Fauthcode.html&scope=${"openid+email+profile+".repeat(10)}`;
     return { content: `Open this, approve, and send me the code it shows: ${url} Then I'll finish it.\n\nOr [the same link](${url}), and a word that never breaks: ${"x".repeat(240)}` };
   }
+  // "send me December as files": a CSV it writes, a picture in the chat's folder (a command would
+  // have made it), a file already in the work folder, which asks first, and one that never goes
+  if (/^send me .* as files/i.test(text)) {
+    if (steps === 0) {
+      const out = /into this chat's folder, (\S+), then/.exec(String(msgs[0].content))[1];
+      fs.mkdirSync(out, { recursive: true });
+      fs.copyFileSync(path.join(__dirname, "../../resources/icon.png"), path.join(out, "chart.png"));
+      fs.writeFileSync(path.join(process.env.REDLINE_WORKDIR, "shop-sales.csv"), "day,total\n1,500\n");
+      fs.writeFileSync(path.join(process.env.REDLINE_WORKDIR, ".env"), "SHOP_KEY=not-a-real-one\n");
+      return { tool_calls: [call("send_file", { name: "december-spending.csv", content: "category,total\nFuel,9000\nGroceries,21500\n" }), call("send_file", { path: path.join(out, "chart.png") }), call("send_file", { path: ".env" }), call("send_file", { path: "shop-sales.csv", why: "you asked for the shop's own sales" })] };
+    }
+    return { content: "December's spending, its chart and the shop's sales are here." };
+  }
   // "remind me to …": a nudge for a minute ago, so it's waiting on Today straight away
   if (/^remind me to /i.test(text)) {
     if (steps === 0) {

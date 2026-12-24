@@ -63,9 +63,10 @@ export interface Step {
   ask?: AskItem;
   claude?: ClaudeSession;
   proposal?: ProposalItem;
+  file?: TimelineFile; // the file it sent you (send_file), to open or save
   at: number;
 }
-// a file sent with a message, as the timeline names it (where the server keeps it isn't said)
+// a file sent with a message, or one the assistant sent you, as the timeline names it (where the server keeps it isn't said)
 export type TimelineFile = { id: number; name: string; kind: string; bytes: number; pages: number | null };
 const filesOf = (list: unknown): TimelineFile[] =>
   Array.isArray(list)
@@ -158,7 +159,7 @@ function itemSig(it: OpItem): string {
   const c = it.claude;
   const claude = c ? [c.status, c.lines.length, c.lines.map((l) => (l.ask ? l.ask.state : "")).join(","), c.result || "", c.title, c.turns, c.cost, c.minutes].join("|") : "";
   const ask = it.ask ? [it.ask.state, it.ask.note, it.ask.summary].join("|") : "";
-  return [it.id, it.status, it.summary, out.length, out.slice(-80), it.exitCode, JSON.stringify(it.change), ask, it.proposal ? JSON.stringify(it.proposal) : "", JSON.stringify(it.args), claude].join("\u0001");
+  return [it.id, it.status, it.summary, out.length, out.slice(-80), it.exitCode, JSON.stringify(it.change), ask, it.proposal ? JSON.stringify(it.proposal) : "", it.file ? it.file.id : "", JSON.stringify(it.args), claude].join("\u0001");
 }
 
 // The timeline is built again as each event comes in. This gives it back with every item that
@@ -281,6 +282,12 @@ export function buildTimeline(events: OpEvent[], conversationId: number): OpItem
       case "wrote":
         if (open) open.change = d.change;
         break;
+      case "file": {
+        const s = steps.get(d.call_id);
+        const [f] = filesOf([d.file]);
+        if (s && f) s.file = f;
+        break;
+      }
       case "claude":
         if (d.status === "started") sessionOf(d.run_id, d.title);
         else {
@@ -338,6 +345,7 @@ const TITLES: Record<string, string> = {
   run_command: "Command",
   read_file: "Read a file",
   write_file: "Wrote a file",
+  send_file: "Sent you a file",
   github: "GitHub",
   set_repo_secret: "Repository secret",
   dns: "DNS",
@@ -363,6 +371,8 @@ export function describeStep(s: Step): { title: string; code: string; why: strin
   if (s.tool === "run_command") return { title, code: a.command || "", why: a.why || "" };
   if (s.tool === "read_file") return { title, code: a.path || "", why: "" };
   if (s.tool === "write_file") return { title: a.append ? "Added to a file" : title, code: a.path || "", why: a.why || "" };
+  // (one that was sent shows as the file itself: this is the step before, or when it wasn't)
+  if (s.tool === "send_file") return { title: s.status === "ok" ? title : s.status === "failed" ? "A file, not sent" : s.ask && s.ask.state === "pending" ? "A file to send you" : "Sending you a file", code: a.path || a.name || "", why: a.why || "" };
   if (s.tool === "github") {
     const m = String(a.method).toUpperCase() === "PUT" && /\/repos\/([^/]+\/[^/]+)\/pulls\/(\d+)\/merge\/?$/.exec(String(a.path || ""));
     if (m) return { title: s.status === "ok" ? "Merged a pull request" : "Merge a pull request", code: `${m[1]} #${m[2]}`, why: a.why || "" };

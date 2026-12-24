@@ -223,6 +223,26 @@ ok("operator: events become messages and step cards", () => {
   ]);
   assert.deepStrictEqual(items[0].files, [], "no files: an empty list");
 });
+ok("timeline: a file the assistant sends belongs to its step; one that wasn't sent says so", () => {
+  const ev = (id, type, data) => ({ id, run_id: 7, at: id, type, data });
+  const file = { id: 9, name: "december.csv", kind: "text", bytes: 120, pages: null };
+  const events = [
+    ev(1, "user", { text: "send me December" }),
+    ev(2, "tool", { call_id: "c1", tool: "send_file", args: { name: "december.csv" } }),
+    ev(3, "tool", { call_id: "c2", tool: "send_file", args: { path: "/srv/a.pdf", why: "you asked" } }),
+    ev(4, "file", { call_id: "c1", file: { ...file, path: "/never/said" } }),
+    ev(5, "tool_result", { call_id: "c1", ok: true, summary: "Sent" }),
+    ev(6, "approval", { approval_id: 3, summary: "Send you /srv/a.pdf (2 KB)", detail: {} }),
+  ];
+  const waiting = c.buildTimeline(events, 7);
+  assert.deepStrictEqual(waiting[1].file, file, "only what the app shows");
+  assert.deepStrictEqual([waiting[2].file, c.describeStep(waiting[2])], [undefined, { title: "A file to send you", code: "/srv/a.pdf", why: "you asked" }]);
+  const said = c.buildTimeline(events.concat(ev(7, "approval_decided", { approval_id: 3, decision: "denied" }), ev(8, "tool_result", { call_id: "c2", ok: false, summary: "The owner said no." })), 7);
+  assert.strictEqual(c.describeStep(said[2]).title, "A file, not sent");
+  // the file coming in redraws its step; an odd one is left out
+  assert.notStrictEqual(c.keepSame(c.buildTimeline(events.slice(0, 3), 7), waiting)[1].file, undefined);
+  assert.strictEqual(c.buildTimeline(events.slice(0, 3).concat(ev(4, "file", { call_id: "c1", file: null }), ev(5, "file", { call_id: "zz", file })), 7)[1].file, undefined);
+});
 ok("kinds: work and interests are known", () => {
   for (const k of ["project", "client", "work_log", "server", "domain", "interest", "practice", "word", "media", "wish"]) assert.ok(c.isKind(k), k);
   assert.ok(!c.isKind("password"));

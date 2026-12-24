@@ -204,6 +204,9 @@ export interface Bridge {
     pickFiles(max: number, room: number): Promise<{ files: PickedFile[]; skipped: string[] }>;
     // a file the assistant has, saved where you choose (data: base64); the path, or null
     saveFile(input: { name: string; data: string }): Promise<string | null>;
+    // the same, opened in the app this computer uses for it (kinds that are read, never programs);
+    // null when it opened, or why it didn't
+    openFile(input: { name: string; data: string }): Promise<string | null>;
   };
   clipboard: { write(text: string): void; read(): Promise<string> };
   // whether this computer lets Redline use the microphone (a Mac asks you the first time)
@@ -273,6 +276,7 @@ export const CH = {
   pickImages: "files:pick-images",
   pickFiles: "files:pick-files",
   saveFile: "files:save-file",
+  openFile: "files:open-file",
   clipboard: "clipboard:write",
   clipboardRead: "clipboard:read",
   micAccess: "mic:access",

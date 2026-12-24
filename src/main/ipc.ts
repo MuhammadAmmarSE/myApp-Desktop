@@ -16,6 +16,7 @@ import { buildMenu } from "./menu";
 import { broadcast, command, hideQuick, mainWindow, openQuick, quickWindow, setQuitting, winState } from "./windows";
 import { buildTrayMenu, setTrayTimers } from "./tray";
 import { cleanTimers } from "./timers";
+import { clearOpened, openFile } from "./openfile";
 
 let quickContext: QuickContext | null = null;
 // signed out: Quick capture has nothing to save to until someone signs in again
@@ -136,6 +137,7 @@ export function registerIpc() {
     await clearToken();
     await wipeRecords();
     clearQuickContext();
+    clearOpened();
   });
 
   // confirm it is you before approving an assistant step: Touch ID on a Mac that has it,
@@ -277,6 +279,7 @@ export function registerIpc() {
     await fs.promises.writeFile(r.filePath, Buffer.from(data, "base64"));
     return r.filePath;
   });
+  ipcMain.handle(CH.openFile, (_e, input: { name: string; data: string }) => openFile(input));
 
   ipcMain.on(CH.clipboard, (_e, text: string) => clipboard.writeText(String(text ?? "")));
   // only text, and only when a page asks (Saved's "Paste as new")

@@ -51,6 +51,7 @@ const bridge: Bridge = {
     pickImages: (max) => ipcRenderer.invoke(CH.pickImages, max),
     pickFiles: (max, room) => ipcRenderer.invoke(CH.pickFiles, max, room),
     saveFile: (i) => ipcRenderer.invoke(CH.saveFile, i),
+    openFile: (i) => ipcRenderer.invoke(CH.openFile, i),
   },
   clipboard: { write: (t) => ipcRenderer.send(CH.clipboard, t), read: () => ipcRenderer.invoke(CH.clipboardRead) },
   mic: { access: () => ipcRenderer.invoke(CH.micAccess) },

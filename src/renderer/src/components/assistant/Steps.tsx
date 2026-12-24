@@ -5,14 +5,14 @@
 import { useState } from "react";
 import { motion } from "motion/react";
 import clsx from "clsx";
-import { Bot, Check, ChevronDown, ChevronUp, Copy, ExternalLink, FileText, Fingerprint, GitBranch, GitMerge, Globe, KeyRound, Network, Pause, SquareTerminal, X, type LucideIcon } from "lucide-react";
+import { Bot, Check, ChevronDown, ChevronUp, Copy, ExternalLink, FileText, FileUp, Fingerprint, GitBranch, GitMerge, Globe, KeyRound, Network, Pause, SquareTerminal, X, type LucideIcon } from "lucide-react";
 import { claudeLinkIn, describeStep, pullRequestCard, type AskItem, type ClaudeSession, type PullRequestCard, type Step } from "@myapp/core";
 import { Button, Input, Spin, Tag, toast } from "@/components/ui";
 import { useOperator } from "@/store/operator";
 import { confirmIdentity } from "@/lib/identity";
 import { bridge } from "@/lib/bridge";
 
-const ICONS: Record<string, LucideIcon> = { run_command: SquareTerminal, read_file: FileText, write_file: FileText, github: GitBranch, set_repo_secret: KeyRound, dns: Globe, project_map: Network, claude_task: Bot, claude_sessions: Bot, claude_save_session: Bot, claude_send: Bot };
+const ICONS: Record<string, LucideIcon> = { run_command: SquareTerminal, read_file: FileText, write_file: FileText, send_file: FileUp, github: GitBranch, set_repo_secret: KeyRound, dns: Globe, project_map: Network, claude_task: Bot, claude_sessions: Bot, claude_save_session: Bot, claude_send: Bot };
 
 export function Code({ text, lines = 8, diff }: { text: string; lines?: number; diff?: boolean }) {
   const [open, setOpen] = useState(false);
